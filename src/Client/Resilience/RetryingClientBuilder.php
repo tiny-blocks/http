@@ -8,7 +8,6 @@ use Psr\Http\Client\ClientInterface;
 use Random\Randomizer;
 use TinyBlocks\Http\Exceptions\ClientNotConfigured;
 use TinyBlocks\Http\Internal\Client\Resilience\IgnoringRetryListener;
-use TinyBlocks\Http\Internal\Client\Resilience\SystemSleeper;
 use TinyBlocks\Time\MonotonicClock;
 use TinyBlocks\Time\SystemMonotonicClock;
 
@@ -18,7 +17,8 @@ use TinyBlocks\Time\SystemMonotonicClock;
  * <p>Every collaborator except the client falls back to an opinionated default resolved at
  * build time: an {@see ExponentialBackoff} with random jitter, the system monotonic clock,
  * the system sleeper, and a listener that ignores failures. The attempt ceiling defaults
- * to three.</p>
+ * to three. The <code>Retry-After</code> header is ignored unless a {@see RetryAfter} policy
+ * is given.</p>
  */
 final class RetryingClientBuilder
 {
@@ -27,6 +27,7 @@ final class RetryingClientBuilder
     private ?Backoff $backoff = null;
     private ?Sleeper $sleeper = null;
     private ?RetryListener $listener = null;
+    private ?RetryAfter $retryAfter = null;
     private int $maxAttempts = 3;
 
     /**
@@ -48,9 +49,10 @@ final class RetryingClientBuilder
             clock: ($this->clock ?? new SystemMonotonicClock()),
             client: $this->client,
             backoff: ($this->backoff ?? ExponentialBackoff::with(randomizer: new Randomizer())),
-            sleeper: ($this->sleeper ?? new SystemSleeper()),
+            sleeper: ($this->sleeper ?? SystemSleeper::create()),
             listener: ($this->listener ?? new IgnoringRetryListener()),
-            maxAttempts: $this->maxAttempts
+            maxAttempts: $this->maxAttempts,
+            retryAfter: $this->retryAfter
         );
     }
 
@@ -111,6 +113,21 @@ final class RetryingClientBuilder
     public function withListener(RetryListener $listener): RetryingClientBuilder
     {
         $this->listener = $listener;
+        return $this;
+    }
+
+    /**
+     * Sets the policy that honors the Retry-After header of 429 and 503 responses and returns the builder.
+     *
+     * <p>With the policy, a 429 is retried as well, and a 429 or 503 waits the delay its header
+     * announces, capped by the policy, instead of the backoff delay.</p>
+     *
+     * @param RetryAfter $retryAfter The policy applied to the Retry-After header.
+     * @return RetryingClientBuilder The builder instance for fluent configuration.
+     */
+    public function withRetryAfter(RetryAfter $retryAfter): RetryingClientBuilder
+    {
+        $this->retryAfter = $retryAfter;
         return $this;
     }
 

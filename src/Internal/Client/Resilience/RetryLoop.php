@@ -10,6 +10,7 @@ use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use TinyBlocks\Http\Client\Resilience\AttemptOutcome;
 use TinyBlocks\Http\Client\Resilience\Backoff;
+use TinyBlocks\Http\Client\Resilience\RetryAfter;
 use TinyBlocks\Http\Client\Resilience\RetryListener;
 use TinyBlocks\Http\Client\Resilience\Sleeper;
 use TinyBlocks\Time\MonotonicClock;
@@ -23,6 +24,7 @@ final readonly class RetryLoop
         private Backoff $backoff,
         private Sleeper $sleeper,
         private RetryListener $listener,
+        private ?RetryAfter $retryAfter,
         private int $maxAttempts
     ) {
     }
@@ -30,27 +32,56 @@ final readonly class RetryLoop
     public function run(RequestInterface $request): ResponseInterface
     {
         for ($attemptNumber = 1; true; $attemptNumber++) {
-            $response = $this->attempt(request: $request, attemptNumber: $attemptNumber);
+            $stopwatch = Stopwatch::start(clock: $this->clock);
+            $response = $this->attempt(request: $request, stopwatch: $stopwatch, attemptNumber: $attemptNumber);
+            $stops = $this->stops(
+                request: $request,
+                response: $response,
+                stopwatch: $stopwatch,
+                attemptNumber: $attemptNumber
+            );
 
-            if (!is_null($response)) {
+            if ($stops) {
                 return $response;
             }
 
-            $this->waitBefore(attemptNumber: $attemptNumber);
+            $delay = $this->delayAfter(response: $response, attemptNumber: $attemptNumber);
+            unset($response);
+            $this->sleeper->sleep(microseconds: $delay);
         }
     }
 
-    private function stops(AttemptOutcome $outcome, int $attemptNumber): bool
-    {
-        return !$outcome->isRetryable() || $attemptNumber >= $this->maxAttempts;
+    private function stops(
+        RequestInterface $request,
+        ?ResponseInterface $response,
+        Stopwatch $stopwatch,
+        int $attemptNumber
+    ): bool {
+        if (is_null($response)) {
+            return false;
+        }
+
+        $outcome = AttemptOutcome::fromStatusCode(statusCode: $response->getStatusCode());
+
+        if (is_null($outcome)) {
+            return true;
+        }
+
+        $this->recordFailure(
+            outcome: $outcome,
+            request: $request,
+            stopwatch: $stopwatch,
+            attemptNumber: $attemptNumber
+        );
+        $isRetryable = $outcome->isRetryable() || ($this->retryAfter?->covers(response: $response) ?? false);
+
+        return !$isRetryable || $attemptNumber >= $this->maxAttempts;
     }
 
-    private function attempt(RequestInterface $request, int $attemptNumber): ?ResponseInterface
+    private function attempt(RequestInterface $request, Stopwatch $stopwatch, int $attemptNumber): ?ResponseInterface
     {
-        $stopwatch = Stopwatch::start(clock: $this->clock);
-
         try {
-            $response = $this->client->sendRequest($request);
+            return $this->client->sendRequest($request);
         } catch (NetworkExceptionInterface $exception) {
             $this->recordFailure(
                 outcome: AttemptOutcome::fromThrowable(throwable: $exception),
@@ -65,27 +96,13 @@ final readonly class RetryLoop
 
             return null;
         }
-
-        $outcome = AttemptOutcome::fromStatusCode(statusCode: $response->getStatusCode());
-
-        if (is_null($outcome)) {
-            return $response;
-        }
-
-        $this->recordFailure(
-            outcome: $outcome,
-            request: $request,
-            stopwatch: $stopwatch,
-            attemptNumber: $attemptNumber
-        );
-
-        return $this->stops(outcome: $outcome, attemptNumber: $attemptNumber) ? $response : null;
     }
 
-    private function waitBefore(int $attemptNumber): void
+    private function delayAfter(?ResponseInterface $response, int $attemptNumber): int
     {
-        $microseconds = $this->backoff->delayFor(attempt: $attemptNumber);
-        $this->sleeper->sleep(microseconds: $microseconds);
+        $delay = is_null($response) ? null : $this->retryAfter?->delayFor(response: $response);
+
+        return ($delay ?? $this->backoff->delayFor(attempt: $attemptNumber));
     }
 
     private function recordFailure(

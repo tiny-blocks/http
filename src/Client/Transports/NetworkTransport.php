@@ -4,33 +4,31 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Client\Transports;
 
-use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
-use Psr\Http\Client\NetworkExceptionInterface;
-use Psr\Http\Client\RequestExceptionInterface;
 use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\Client\Response;
 use TinyBlocks\Http\Client\Transport;
-use TinyBlocks\Http\Exceptions\HttpNetworkFailed;
-use TinyBlocks\Http\Exceptions\HttpRequestFailed;
-use TinyBlocks\Http\Exceptions\HttpRequestInvalid;
+use TinyBlocks\Http\Internal\Client\ClientDispatch;
 
 /**
  * PSR-18-backed {@see Transport} that dispatches each request through a real HTTP client.
  *
  * Builds PSR-7 request messages using a PSR-17 factory, serializes the body as JSON,
- * and maps PSR-18 client exceptions to typed library exceptions.
+ * and maps PSR-18 client exceptions to typed library exceptions. A library exception raised by
+ * a client decorator, such as one following redirects, passes through as is. Responses are buffered by
+ * default. A transport created through <code>streaming()</code> leaves every body unread.
  */
 final readonly class NetworkTransport implements Transport
 {
     private const int JSON_FLAGS = (JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 
     private function __construct(
-        private ClientInterface $client,
         private RequestFactoryInterface&StreamFactoryInterface $factory,
-        private ?int $maxBytes
+        private ClientDispatch $dispatch,
+        private ?int $maxBytes,
+        private bool $isStreaming
     ) {
     }
 
@@ -52,7 +50,40 @@ final readonly class NetworkTransport implements Transport
         RequestFactoryInterface&StreamFactoryInterface $factory,
         ?int $maxBytes = null
     ): NetworkTransport {
-        return new NetworkTransport(client: $client, factory: $factory, maxBytes: $maxBytes);
+        return new NetworkTransport(
+            factory: $factory,
+            dispatch: ClientDispatch::through(client: $client),
+            maxBytes: $maxBytes,
+            isStreaming: false
+        );
+    }
+
+    /**
+     * Creates a NetworkTransport whose responses stream their body instead of buffering it.
+     *
+     * <p>Every response is built through {@see Response::streamed()}: nothing is read until the body
+     * is asked for, so a body of any size can be consumed piece by piece through
+     * <code>Response::stream()</code>. The byte ceiling applies only when <code>body()</code> or
+     * <code>content()</code> reads the stream whole. The PSR-18 client must itself hand the body over
+     * unread (Guzzle, for example, with its <code>stream</code> option on).</p>
+     *
+     * @param ClientInterface $client The PSR-18 client that performs the actual network call.
+     * @param RequestFactoryInterface&StreamFactoryInterface $factory The PSR-17 factory used to build the
+     *                                                                PSR-7 request and body stream.
+     * @param int|null $maxBytes The byte ceiling applied when a body is read whole, or null for the 16 MiB default.
+     * @return NetworkTransport A transport that dispatches each request and streams each response body.
+     */
+    public static function streaming(
+        ClientInterface $client,
+        RequestFactoryInterface&StreamFactoryInterface $factory,
+        ?int $maxBytes = null
+    ): NetworkTransport {
+        return new NetworkTransport(
+            factory: $factory,
+            dispatch: ClientDispatch::through(client: $client),
+            maxBytes: $maxBytes,
+            isStreaming: true
+        );
     }
 
     public function send(Request $request): Response
@@ -67,16 +98,10 @@ final readonly class NetworkTransport implements Transport
             $psrRequest = $psrRequest->withBody($this->factory->createStream($encoded));
         }
 
-        try {
-            $psrResponse = $this->client->sendRequest($psrRequest);
-        } catch (NetworkExceptionInterface $exception) {
-            throw HttpNetworkFailed::fromClientException(request: $request, exception: $exception);
-        } catch (RequestExceptionInterface $exception) {
-            throw HttpRequestInvalid::fromClientException(request: $request, exception: $exception);
-        } catch (ClientExceptionInterface $exception) {
-            throw HttpRequestFailed::fromClientException(request: $request, exception: $exception);
-        }
+        $psrResponse = $this->dispatch->send(request: $request, psrRequest: $psrRequest);
 
-        return Response::from(response: $psrResponse, maxBytes: $this->maxBytes);
+        return $this->isStreaming
+            ? Response::streamed(response: $psrResponse, maxBytes: $this->maxBytes)
+            : Response::from(response: $psrResponse, maxBytes: $this->maxBytes);
     }
 }

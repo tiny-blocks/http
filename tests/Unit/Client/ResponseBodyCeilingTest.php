@@ -6,7 +6,9 @@ namespace Test\TinyBlocks\Http\Unit\Client;
 
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\StreamInterface;
 use Test\TinyBlocks\Http\Unit\ChunkedStream;
+use TinyBlocks\Http\Body;
 use TinyBlocks\Http\Client\Response;
 use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
 
@@ -34,10 +36,24 @@ final class ResponseBodyCeilingTest extends TestCase
         self::assertSame(['id' => 1], $response->body()->toArray());
     }
 
+    public function testFromWhenLargeBodyGivenThenReadsItInBoundedPieces(): void
+    {
+        /** @Given a stream that yields as many bytes as asked, over a body of 200000 bytes */
+        $stream = new ChunkedStream(payload: str_repeat('a', 200000), chunkSize: 300000);
+
+        /** @When wrapping a response carrying that stream with the default ceiling */
+        Response::from(response: $this->factory->createResponse()->withBody($stream));
+
+        /** @Then no read asks for more than 64 KiB at a time */
+        self::assertSame([65536, 65536, 65536, 65536, 65536], $stream->requestedLengths());
+    }
+
     public function testFromWhenChunkedStreamGivenThenAssemblesFullPayload(): void
     {
-        /** @Given a stream that yields the payload three bytes at a time */
+        /** @Given a payload */
         $payload = '{"id":1,"name":"dragon"}';
+
+        /** @And a stream that yields it three bytes at a time */
         $stream = new ChunkedStream(payload: $payload, chunkSize: 3);
 
         /** @And a response carrying that stream */
@@ -52,8 +68,10 @@ final class ResponseBodyCeilingTest extends TestCase
 
     public function testFromWhenChunkedStreamGivenThenNeverRequestsBeyondCeiling(): void
     {
-        /** @Given a stream that yields a twenty byte payload seven bytes at a time */
+        /** @Given a twenty byte payload */
         $payload = '{"name":"dragonfly"}';
+
+        /** @And a stream that yields it seven bytes at a time */
         $stream = new ChunkedStream(payload: $payload, chunkSize: 7);
 
         /** @And a response carrying that stream */
@@ -83,5 +101,23 @@ final class ResponseBodyCeilingTest extends TestCase
 
         /** @When wrapping the response with a ceiling below the payload size */
         Response::from(response: $psrResponse, maxBytes: (strlen($payload) - 1));
+    }
+
+    public function testFromResponseWhenBodyExceedsCeilingThenLeavesTheCallerStreamOpen(): void
+    {
+        /** @Given a caller stream */
+        $stream = $this->createMock(StreamInterface::class);
+
+        /** @And it is longer than a three byte ceiling */
+        $stream->method('read')->willReturn('abcd');
+
+        /** @Then the caller stream is never closed */
+        $stream->expects(self::never())->method('close');
+
+        /** @And the ceiling is reported */
+        $this->expectException(ResponseBodyTooLarge::class);
+
+        /** @When decoding a body from a response carrying that stream */
+        Body::fromResponse(response: $this->factory->createResponse()->withBody($stream), maxBytes: 3);
     }
 }

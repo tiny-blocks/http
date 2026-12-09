@@ -7,9 +7,13 @@ namespace Test\TinyBlocks\Http\Unit\Client\Transports;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\TestCase;
 use Test\TinyBlocks\Http\Unit\CapturingClient;
+use Test\TinyBlocks\Http\Unit\ChunkedStream;
+use Test\TinyBlocks\Http\Unit\DrainedStream;
 use Test\TinyBlocks\Http\Unit\PsrClientException;
 use Test\TinyBlocks\Http\Unit\PsrNetworkException;
 use Test\TinyBlocks\Http\Unit\PsrRequestException;
+use Test\TinyBlocks\Http\Unit\RepeatedLinesStream;
+use Test\TinyBlocks\Http\Unit\ScriptedClient;
 use Test\TinyBlocks\Http\Unit\ThrowingClient;
 use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\Client\Transports\NetworkTransport;
@@ -17,6 +21,7 @@ use TinyBlocks\Http\Code;
 use TinyBlocks\Http\Exceptions\HttpNetworkFailed;
 use TinyBlocks\Http\Exceptions\HttpRequestFailed;
 use TinyBlocks\Http\Exceptions\HttpRequestInvalid;
+use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
 use TinyBlocks\Http\Headers;
 
 final class NetworkTransportTest extends TestCase
@@ -28,10 +33,31 @@ final class NetworkTransportTest extends TestCase
         $this->factory = new Psr17Factory();
     }
 
+    public function testSendWhenBufferedThenReadsTheBodyAtOnce(): void
+    {
+        /** @Given a stream carrying a body */
+        $stream = new ChunkedStream(payload: '{"id":1}', chunkSize: 8);
+
+        /** @And a client */
+        $client = new ScriptedClient();
+
+        /** @And it answers with that stream */
+        $client->answers($this->factory->createResponse()->withBody($stream));
+
+        /** @When a request is sent through a buffering transport */
+        NetworkTransport::with(client: $client, factory: $this->factory)
+            ->send(request: Request::get(url: 'https://api.example.com/dragons'));
+
+        /** @Then the body was read before the response was returned */
+        self::assertNotSame([], $stream->requestedLengths());
+    }
+
     public function testSendWhenNoBodyGivenThenForwardsEmptyBody(): void
     {
         /** @Given a capturing client */
         $client = CapturingClient::returningStatus(statusCode: 200);
+
+        /** @And a transport over it */
         $transport = NetworkTransport::with(client: $client, factory: $this->factory);
 
         /** @When sending a request without body */
@@ -42,10 +68,53 @@ final class NetworkTransportTest extends TestCase
         self::assertSame('', (string)$client->captured->getBody());
     }
 
+    public function testSendWhenStreamingThenLeavesTheBodyUnread(): void
+    {
+        /** @Given a stream carrying a body */
+        $stream = new ChunkedStream(payload: "id;name\n1;Hydra\n", chunkSize: 4);
+
+        /** @And a client */
+        $client = new ScriptedClient();
+
+        /** @And it answers with that stream */
+        $client->answers($this->factory->createResponse()->withBody($stream));
+
+        /** @When a request is sent through a streaming transport */
+        NetworkTransport::streaming(client: $client, factory: $this->factory)
+            ->send(request: Request::get(url: 'https://files.example.com/records.csv'));
+
+        /** @Then nothing was read from the body */
+        self::assertSame([], $stream->readCalls());
+    }
+
+    public function testSendWhenStreamingALargeCsvThenReadsItPieceByPiece(): void
+    {
+        /** @Given a CSV body of 126 MB produced line by line */
+        $body = new RepeatedLinesStream(line: "100001;Acme Supplies;active\n", count: 4500000);
+
+        /** @And a client */
+        $client = new ScriptedClient();
+
+        /** @And it answers with that body */
+        $client->answers($this->factory->createResponse()->withBody($body));
+
+        /** @And a response received through a streaming transport */
+        $response = NetworkTransport::streaming(client: $client, factory: $this->factory)
+            ->send(request: Request::get(url: 'https://files.example.com/records.csv'));
+
+        /** @When the body is read piece by piece */
+        $drained = DrainedStream::from(stream: $response->stream(), chunkSize: 8192);
+
+        /** @Then every byte was read, in chunks, since the stream refuses a whole read */
+        self::assertSame(126000000, $drained->bytes());
+    }
+
     public function testSendWhenCustomHeaderMergedThenForwardsToPsrRequest(): void
     {
         /** @Given a capturing client */
         $client = CapturingClient::returningStatus(statusCode: 200);
+
+        /** @And a transport over it */
         $transport = NetworkTransport::with(client: $client, factory: $this->factory);
 
         /** @When sending a request with a custom header merged in */
@@ -63,6 +132,8 @@ final class NetworkTransportTest extends TestCase
     {
         /** @Given a capturing client */
         $client = CapturingClient::returningStatus(statusCode: 201);
+
+        /** @And a transport over it */
         $transport = NetworkTransport::with(client: $client, factory: $this->factory);
 
         /** @When sending a request with a JSON body and a Content-Type default */
@@ -77,10 +148,32 @@ final class NetworkTransportTest extends TestCase
         self::assertSame('application/json', $client->captured->getHeaderLine('Content-Type'));
     }
 
+    public function testSendWhenStreamingWithCeilingThenAppliesItToTheContent(): void
+    {
+        /** @Given a client */
+        $client = new ScriptedClient();
+
+        /** @And it answers with a body above three bytes */
+        $client->answers($this->factory->createResponse()->withBody($this->factory->createStream('id;name')));
+
+        /** @And a response received through a streaming transport with a ceiling of three bytes */
+        $response = NetworkTransport::streaming(client: $client, factory: $this->factory, maxBytes: 3)
+            ->send(request: Request::get(url: 'https://files.example.com/records.csv'));
+
+        /** @Then an exception describing the crossed ceiling is thrown */
+        $this->expectException(ResponseBodyTooLarge::class);
+        $this->expectExceptionMessage('Response body exceeds the maximum of 3 bytes.');
+
+        /** @When reading the raw content */
+        $response->content();
+    }
+
     public function testSendWhenBodyHasInvalidUtf8ThenSubstitutesAndStillSends(): void
     {
-        /** @Given a transport configured with a capturing client */
+        /** @Given a capturing client */
         $client = CapturingClient::returningStatus(statusCode: 200);
+
+        /** @And a transport configured with it */
         $transport = NetworkTransport::with(client: $client, factory: $this->factory);
 
         /** @When sending a request whose body contains a non-UTF-8 byte sequence */
@@ -97,6 +190,8 @@ final class NetworkTransportTest extends TestCase
     {
         /** @Given a client that returns a 200 response */
         $client = CapturingClient::returningStatus(statusCode: 200);
+
+        /** @And a transport over it */
         $transport = NetworkTransport::with(client: $client, factory: $this->factory);
 
         /** @When sending a request */

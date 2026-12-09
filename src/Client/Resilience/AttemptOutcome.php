@@ -61,6 +61,10 @@ enum AttemptOutcome: string
     /**
      * Tells whether a retry is worthwhile after this outcome.
      *
+     * <p>The outcome alone does not tell a 429 from any other client error, so a 429 retried under
+     * a {@see RetryAfter} policy still reports false here. The {@see RetryingClient} decides that
+     * retry from the response status.</p>
+     *
      * @return bool True for every outcome except {@see AttemptOutcome::CLIENT_ERROR}.
      */
     public function isRetryable(): bool

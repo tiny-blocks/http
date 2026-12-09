@@ -8,6 +8,7 @@
     + [Server](#server)
         - [Decoding a request](#decoding-a-request)
         - [Creating a response](#creating-a-response)
+        - [Named max-age values](#named-max-age-values)
         - [Pagination links](#pagination-links)
         - [Setting cookies](#setting-cookies)
         - [Status code](#status-code)
@@ -22,9 +23,12 @@
         - [Error handling](#error-handling)
         - [Retrying failed requests](#retrying-failed-requests)
         - [Backoff policies](#backoff-policies)
+        - [Honoring Retry-After](#honoring-retry-after)
+        - [Following redirects](#following-redirects)
         - [Setting outbound headers](#setting-outbound-headers)
         - [Configuring timeouts](#configuring-timeouts)
         - [Bounding the response body](#bounding-the-response-body)
+        - [Reading raw and large bodies](#reading-raw-and-large-bodies)
         - [Testing with InMemoryTransport](#testing-with-inmemorytransport)
         - [Extending with custom transports](#extending-with-custom-transports)
 * [FAQ](#faq)
@@ -211,6 +215,28 @@ $response = Response::ok(body: null)->withStatus(Code::OK->value, 'All Good');
 $response->getReasonPhrase(); # "All Good"
 ```
 
+#### Named max-age values
+
+`MaxAge` names common lifetimes in seconds, from `ONE_MINUTE` to `ONE_YEAR`. `ResponseCacheDirectives::maxAge(...)` and
+`Cookie::withMaxAge(...)` take a case or a plain number of seconds, so any other lifetime stays possible:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use TinyBlocks\Http\CacheControl;
+use TinyBlocks\Http\Cookie;
+use TinyBlocks\Http\MaxAge;
+use TinyBlocks\Http\ResponseCacheDirectives;
+
+$cacheControl = CacheControl::fromResponseDirectives(
+    ResponseCacheDirectives::maxAge(maxAgeInWholeSeconds: MaxAge::ONE_YEAR)
+);
+
+$session = Cookie::create(name: 'session', value: $token)->withMaxAge(seconds: MaxAge::ONE_WEEK);
+```
+
 #### Pagination links
 
 `Link` implements `Headerable` and renders an RFC 8288 `Link` response header. Chain `to(...)` and `and(...)` with
@@ -335,6 +361,9 @@ Code::tryFromNullable(code: 250);  # null (status code not represented)
 Code::tryFromNullable(code: null); # null
 ```
 
+`Code::isSuccessCode()` and `Code::isErrorCode()` check the numeric range, now 200 to 299 and 400 to 599, so a status
+the enum does not name, such as 299 or 520, is classified as well.
+
 ### Client
 
 #### Building Http with a PSR-18 client and PSR-17 factories
@@ -454,9 +483,27 @@ if ($response->isSuccess()) {
     $amount = $response->body()->get(key: 'amount')->toInteger();
 }
 
-$response->raw();       # Psr\Http\Message\ResponseInterface
-$response->code();      # Code enum
-$response->headers();   # TinyBlocks\Http\Headers value object
+$response->raw();        # Psr\Http\Message\ResponseInterface
+$response->code();       # Code enum
+$response->statusCode(); # int, also for a status the Code enum does not name
+$response->headers();    # TinyBlocks\Http\Headers value object
+$response->content();    # raw body as a string, never decoded
+$response->stream();     # Psr\Http\Message\StreamInterface over the body
+$response->close();      # closes the body stream, which ends the connection it reads from
+```
+
+Any status is accepted, including one the `Code` enum does not name, such as a `520` from a proxy. `statusCode()`
+always returns the integer, and `isSuccess()` and `isError()` classify it by range (200 to 299, and 400 to 599). Only
+`code()` needs a named case, and it raises `StatusCodeIsUnnamed` for a status without one:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use TinyBlocks\Http\Code;
+
+$code = Code::tryFrom($response->statusCode()); # Code, or null for an unnamed status
 ```
 
 `Headers` exposes case-insensitive lookup:
@@ -468,8 +515,8 @@ $trace = $response->headers()->attribute(name: 'X-Trace-Id');   # Attribute, or 
 ```
 
 `orFail()` returns the response unchanged on a 2xx status and throws `HttpResponseUnsuccessful`
-otherwise. The exception carries the `Code` and the decoded `Body`, so a non-2xx status can be branched on and its
-payload inspected in one place, then mapped to a domain error:
+otherwise. The exception carries the status (`statusCode()` as an integer, `code()` as a `Code`) and the decoded
+`Body`, so a non-2xx status can be branched on and its payload inspected in one place, then mapped to a domain error:
 
 ```php
 $body = $response->orFail()->body(); # throws HttpResponseUnsuccessful when the status is not 2xx
@@ -668,10 +715,14 @@ $response = $http->send(
 #### Error handling
 
 Every failure raises an `HttpException`. `TransportFailure` (which extends `HttpException`) carries `url()`,
-`method()`, and `reason()`, and is implemented by every exception raised by the transport layer. The remaining
-`HttpException` implementations carry only the marker contract. Inspect their concrete class for the invariant they
-violated. Catch the specific class when you need to react to a particular failure mode. Order of catch branches matters
-because PHP matches the first applicable branch.
+`method()`, and `reason()`, and is implemented by the exceptions a transport maps from PSR-18 client failures:
+`HttpNetworkFailed`, `HttpRequestInvalid` and `HttpRequestFailed`. The redirect failures, `RedirectLimitExceeded` and
+`RedirectTargetRefused`, do not implement it. They are PSR-18 request exceptions that carry the request through
+`getRequest()`, so a lone `catch (TransportFailure $exception)` misses them. A few other exceptions carry accessors of
+their own, such as `maxBytes()` on `ResponseBodyTooLarge`, and `body()`, `code()` and `statusCode()` on
+`HttpResponseUnsuccessful`. The rest carry only the marker contract. Inspect their concrete class for the invariant
+they violated. Catch the specific class when you need to react to a particular failure mode. Order of catch branches
+matters because PHP matches the first applicable branch.
 
 ```php
 <?php
@@ -680,6 +731,8 @@ declare(strict_types=1);
 
 use TinyBlocks\Http\Exceptions\HttpException;
 use TinyBlocks\Http\Exceptions\HttpRequestInvalid;
+use TinyBlocks\Http\Exceptions\RedirectLimitExceeded;
+use TinyBlocks\Http\Exceptions\RedirectTargetRefused;
 use TinyBlocks\Http\Exceptions\TransportFailure;
 
 try {
@@ -689,6 +742,12 @@ try {
     echo $exception->url();
     echo $exception->method()->name;
     echo $exception->reason();
+} catch (RedirectLimitExceeded | RedirectTargetRefused $exception) {
+    # A redirect followed under a RedirectPolicy went past the hop limit or to a refused target.
+    # PSR-18 request exceptions: getRequest() returns the request as it was sent, whatever its method.
+    echo $exception->getRequest()->getUri();
+    echo $exception->getRequest()->getMethod();
+    echo $exception->getMessage();
 } catch (TransportFailure $exception) {
     # Other transport failures (network errors, generic PSR-18 client failures).
     echo $exception->url();
@@ -709,16 +768,28 @@ try {
 | `NoMoreResponses`             | `InMemoryTransport` exhausted (programmer error).                                     |
 | `HttpConfigurationInvalid`    | Builder called without required dependencies.                                         |
 | `ClientNotConfigured`         | `RetryingClientBuilder::build()` called without a PSR-18 client.                      |
-| `SynthesizedResponseHasNoRaw` | `Response::raw()` called on a response created via `Response::with(...)`.             |
+| `SynthesizedResponseHasNoRaw` | `raw()` on a response made by `Response::with(...)` or `Response::withContent(...)`.  |
 | `HttpResponseUnsuccessful`    | `Response::orFail()` called on a non-2xx response.                                    |
+| `ResponseBodyTooLarge`        | A response body read whole exceeds the byte ceiling.                                  |
+| `StatusCodeIsUnnamed`         | `code()` called for a status the `Code` enum does not name. Use `statusCode()`.       |
+| `RedirectLimitExceeded`       | A response still redirects after the hops a `RedirectPolicy` allows.                  |
+| `RedirectTargetRefused`       | A redirect points at a target that is not an absolute URL over an allowed scheme.     |
+| `RetryAfterMaximumIsNegative` | `RetryAfter::upTo(...)` called with a negative maximum.                               |
+| `ResponseStreamIsConsumed`    | `stream()` called on a streamed response after `content()` or `body()` read it whole. |
+| `ResponseStreamIsClosed`      | A streamed body not read whole, read after `close()` or a failed first read.          |
+| `ResponseBodyIsNotEncodable`  | `content()` or `stream()` of a synthesized body JSON cannot encode (INF, NAN).        |
 
 #### Retrying failed requests
 
 `RetryingClient` is a PSR-18 decorator that retries transient failures. A network failure or a server error (HTTP 5xx)
 is retried until the attempt ceiling is reached, sleeping the configured [backoff](#backoff-policies) delay between
-attempts. A client error (HTTP 4xx) is never retried: the response is returned as is. Any other failure raised by the
+attempts. A client error (HTTP 4xx) is returned as is, without a retry, except a 429 when a
+[`RetryAfter`](#honoring-retry-after) policy is set. Any other failure raised by the
 decorated client propagates immediately. When the attempts are exhausted, the last response is returned or the last
-exception is rethrown. The `maxAttempts` ceiling counts the first attempt, so `maxAttempts: 2` means one retry.
+exception is rethrown. The `maxAttempts` ceiling counts the first attempt, so `maxAttempts: 2` means one retry. No
+reference to a response discarded for a retry is kept, so it is released before the wait for the next attempt, and its
+stream closes once nothing else references it. A body that a later or returned response shares stays open, because
+that response still references its stream.
 
 Every failed attempt, the final one included, is reported to an optional `RetryListener` with the elapsed interval of
 the attempt (an `Elapsed` from [tiny-blocks/time](https://github.com/tiny-blocks/time)), its `AttemptOutcome`
@@ -830,6 +901,156 @@ $backoff->delayFor(attempt: 2); # 200 ms, give or take up to 30 percent
 $backoff->delayFor(attempt: 3); # 400 ms, give or take up to 30 percent
 ```
 
+#### Honoring Retry-After
+
+By default, the `Retry-After` header is ignored and every retry waits the backoff delay. Give the builder a `RetryAfter`
+policy to honor it. A `429 Too Many Requests` then becomes retryable too, and a `429` or a `503 Service Unavailable`
+waits the delay its header announces instead of the backoff delay:
+
+| `Retry-After` value                                | Wait                                                                               |
+|----------------------------------------------------|------------------------------------------------------------------------------------|
+| Seconds (`120`)                                    | The seconds announced, never more than the maximum.                                |
+| IMF-fixdate (`Wed, 09 Dec 2026 12:00:10 GMT`)      | The time until that moment, never more than the maximum.                           |
+| RFC 850 date (`Wednesday, 09-Dec-26 12:00:10 GMT`) | The same. A two-digit year more than 50 years ahead is read in the century before. |
+| asctime date (`Wed Dec  9 12:00:10 2026`)          | The same.                                                                          |
+| A date already past                                | No wait.                                                                           |
+| Absent or unreadable, or any other status          | The backoff delay.                                                                 |
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use GuzzleHttp\Client;
+use TinyBlocks\Http\Client\Resilience\RetryAfter;
+use TinyBlocks\Http\Client\Resilience\RetryingClient;
+
+# Waits what the server announces, never more than 30 seconds.
+$client = RetryingClient::create()
+    ->withClient(client: new Client(config: ['timeout' => 10, 'connect_timeout' => 5]))
+    ->withRetryAfter(retryAfter: RetryAfter::upTo(seconds: 30))
+    ->build();
+```
+
+An HTTP date is compared with the current time of a `WallClock`, the system clock by default. Give the policy another
+one to make the wait deterministic in tests:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use TinyBlocks\Http\Client\Resilience\RetryAfter;
+use TinyBlocks\Http\Client\Resilience\WallClock;
+use TinyBlocks\Time\Instant;
+
+final readonly class FixedWallClock implements WallClock
+{
+    public function __construct(private Instant $instant)
+    {
+    }
+
+    public function now(): Instant
+    {
+        return $this->instant;
+    }
+}
+
+$retryAfter = RetryAfter::upTo(seconds: 30)
+    ->withClock(clock: new FixedWallClock(instant: Instant::fromString(value: '2026-12-09T12:00:00+00:00')));
+```
+
+The sleeper is replaceable as well, through `withSleeper(...)`. The default `SystemSleeper` pauses through `sleep()`
+and `usleep()`, and `SystemSleeper::using(...)` builds one over other pause functions, such as those of a coroutine or
+async runtime that must not block its event loop, while keeping the chunking that lets the longest delay be waited in
+full:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use Swoole\Coroutine;
+use TinyBlocks\Http\Client\Resilience\RetryingClient;
+use TinyBlocks\Http\Client\Resilience\SystemSleeper;
+
+$sleeper = SystemSleeper::using(
+    pauseSeconds: static fn(int $seconds): bool => Coroutine::sleep($seconds),
+    pauseMicroseconds: static fn(int $microseconds): bool => Coroutine::sleep($microseconds / 1000000)
+);
+
+$client = RetryingClient::create()
+    ->withClient(client: $client)
+    ->withSleeper(sleeper: $sleeper)
+    ->build();
+```
+
+A negative maximum raises `RetryAfterMaximumIsNegative`, and a maximum too large to count in microseconds is lowered to
+the largest one that can be counted.
+
+#### Following redirects
+
+By default, a redirect is returned as the response, exactly as the PSR-18 client produced it. A `RedirectPolicy`
+follows `301`, `302`, `303`, `307` and `308` responses up to a number of hops. It decorates the PSR-18 client that
+talks to the network, so apply it to that client first and wrap it with every other decorator:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use GuzzleHttp\Client;
+use GuzzleHttp\Psr7\HttpFactory;
+use TinyBlocks\Http\Client\HeaderSettingClient;
+use TinyBlocks\Http\Client\RedirectPolicy;
+use TinyBlocks\Http\Client\Transports\NetworkTransport;
+use TinyBlocks\Http\Http;
+
+$factory = new HttpFactory();
+
+# The policy sits closest to the network, so every hop leaves through it.
+$redirecting = RedirectPolicy::upTo(maxHops: 5)
+    ->httpsOnly()
+    ->applyTo(client: new Client(config: ['allow_redirects' => false]), factory: $factory);
+
+$client = HeaderSettingClient::with(client: $redirecting, headerValues: [
+    'Authorization' => static fn(): string => sprintf('Bearer %s', $tokens->current())
+]);
+
+$http = Http::create()
+    ->withBaseUrl(url: 'https://api.example.com')
+    ->withTransport(transport: NetworkTransport::with(client: $client, factory: $factory))
+    ->build();
+```
+
+The factory is any PSR-17 factory that creates both URIs and streams. Under the policy:
+
+- a relative `Location` is resolved against the URL that was redirected, following RFC 3986, and an absolute one,
+  on another host included, is the next target once normalized the same way: dot segments removed and the fragment
+  dropped. A target the PSR-17 factory cannot build a URI from, such as one with a port out of range, raises
+  `RedirectTargetRefused`.
+- no reference to a redirect response is kept, so it is released before the next hop is sent, and when the limit
+  or a refused target is raised. Its stream closes once nothing else references it, so a body that the final
+  response shares stays open.
+- a `303` is followed with a `GET` without a body and without the headers that describe one (`Content-Type`,
+  `Content-Length` and the like). A `HEAD` stays a `HEAD`. Every other redirect keeps the method, the body and its
+  headers.
+- a `301`, `302`, `307` or `308` answering a request whose body cannot be rewound, such as one read from a
+  non-seekable stream, is not followed and is returned as the response, because the body cannot be sent again.
+- `Authorization`, `Proxy-Authorization` and `Cookie` are dropped when the target leaves the origin of the request.
+  The origin is the scheme, the host and the port, with `443` for `https` and `80` for `http` when none is written.
+  Because the hops happen beneath every decorator the policy is wrapped with, this holds for a header any of them set,
+  such as the token `HeaderSettingClient` sets above. A decorator applied beneath the policy sets its headers on every
+  hop, so keep header-setting decorators above it.
+- a redirect without a `Location` is returned as the response.
+- one redirect more than `maxHops` raises `RedirectLimitExceeded`. A target that is not an absolute `http` or `https`
+  URL, or not `https` under `httpsOnly()`, raises `RedirectTargetRefused`. Both are PSR-18 request exceptions, whose
+  `getRequest()` returns the request as it was sent, whatever its method, and `NetworkTransport` lets them through as
+  they are.
+
+Turn the automatic redirects of the PSR-18 client off (Guzzle: `'allow_redirects' => false`), so that every redirect
+reaches the policy.
+
 #### Setting outbound headers
 
 `HeaderSettingClient` is a PSR-18 decorator that sets headers on every outbound request, resolving each value at send
@@ -884,10 +1105,19 @@ $client = new Psr18Client(client: HttpClient::create(defaultOptions: ['timeout' 
 
 #### Bounding the response body
 
-Every response body is materialized into a PHP string before it is decoded. A ceiling bounds how much is read, so an
-oversized payload from a hostile or misbehaving upstream cannot exhaust the process memory. The ceiling defaults to 16
-MiB and crossing it raises `ResponseBodyTooLarge`
-without decoding the payload.
+A buffered response body, and a streamed one read through `content()` or `body()`, is read into a PHP string before
+it is decoded. A ceiling bounds how much is read, so an oversized payload from a hostile or misbehaving upstream cannot
+exhaust the process memory. The ceiling defaults to 16 MiB and crossing it raises `ResponseBodyTooLarge` without
+decoding the payload. Reading a streamed body through `stream()` is never bounded.
+
+A buffered response keeps the raw content as a string, and the first call to `body()` keeps the decoded `Body` next
+to it, so a body read both ways is held twice in memory. That trade lets `content()`, `stream()` and `body()` be
+called in any order without reading the network again. The kept `Body` also makes `assertEquals` between two
+`Response` objects unreliable, since one whose `body()` was called no longer equals one whose `body()` was not, so
+compare `content()` or `body()` instead.
+
+When the ceiling is crossed, a `Response` closes the body it owns, so its connection is released. `Body::fromResponse()`
+reads a PSR-7 response the caller owns, so it leaves that body open and closing it is the caller's call.
 
 Pass `maxBytes` to raise or lower it:
 
@@ -919,6 +1149,58 @@ $http = Http::create()
 The ceiling is configured on the transport because that is where the body is read. A custom
 `Transport` owns the decision for the responses it produces.
 
+#### Reading raw and large bodies
+
+`content()` returns the body as received, so a CSV, a plain text or any other body that is not JSON reads as is.
+`body()` decodes it as JSON only for the callers that ask for it:
+
+```php
+$csv = $response->content(); # "id;name\n1;Hydra\n"
+```
+
+A body too large to hold in memory is streamed. `NetworkTransport::streaming(...)` builds every response through
+`Response::streamed(...)`, which reads nothing until the body is asked for. Read `stream()` piece by piece and call
+`$response->close()` when done. To read it line by line with `fgets`, detach its resource. Detaching hands the
+resource over, so `close()` no longer reaches it and the resource is closed with `fclose`:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use GuzzleHttp\Client;
+use GuzzleHttp\Psr7\HttpFactory;
+use TinyBlocks\Http\Client\Request;
+use TinyBlocks\Http\Client\Transports\NetworkTransport;
+use TinyBlocks\Http\Http;
+
+# Guzzle hands the body over unread only with its stream option on.
+$client = new Client(config: ['stream' => true, 'timeout' => 600, 'allow_redirects' => false]);
+
+$files = Http::create()
+    ->withBaseUrl(url: 'https://files.example.com')
+    ->withTransport(transport: NetworkTransport::streaming(client: $client, factory: new HttpFactory()))
+    ->build();
+
+$response = $files->send(request: Request::get(url: '/records.csv'))->orFail();
+
+$file = $response->stream()->detach();
+
+try {
+    while (($line = fgets($file)) !== false) {
+        # One line at a time, whatever the size of the file.
+    }
+} finally {
+    fclose($file);
+}
+```
+
+`content()` and `body()` read the whole body under the byte ceiling (the `maxBytes` of the transport, 16 MiB by
+default), from the start when the stream is seekable and from where reading stopped otherwise, then close the stream.
+The content is kept, so later calls to `content()` and `body()` return it again, and `stream()` then raises
+`ResponseStreamIsConsumed`. After `close()`, or after a first read that failed, such as one over the ceiling, a body
+not read whole raises `ResponseStreamIsClosed`. The ceiling never applies to reading `stream()`.
+
 #### Testing with InMemoryTransport
 
 Pre-program responses with `Response::with(...)` and feed them to `InMemoryTransport`:
@@ -947,6 +1229,13 @@ $http = Http::create()
 ```
 
 Calls consume responses in FIFO order. Exhaustion raises `NoMoreResponses`.
+
+A body that is not JSON is synthesized with `Response::withContent(...)`, and reads back through `content()` and
+`stream()`:
+
+```php
+$response = Response::withContent(code: Code::OK, content: "id;name\n1;Hydra\n");
+```
 
 The transport records every request it receives, so a test can assert on the outbound request a consumer built without a
 hand-written transport double:
@@ -1061,8 +1350,9 @@ control characters. Such inputs raise `MalformedPath` before the transport is in
 
 ### 05. What happens to status codes outside the `Code` enum?
 
-`Response::from()` requires a code present in the enum, which covers every RFC code in use. Non-RFC status codes are
-reachable through `Response::raw()->getStatusCode()`.
+A response accepts any status. `statusCode()` returns it as an integer, `isSuccess()` and `isError()` classify it by
+range, `orFail()` raises `HttpResponseUnsuccessful` for it, and `RetryingClient` retries any `5xx`. Only `code()`
+needs a case of the enum and raises `StatusCodeIsUnnamed` for a status such as `520`.
 
 ## License
 

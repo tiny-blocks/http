@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http;
 
+use TinyBlocks\Http\Internal\MaxAgeSeconds;
 use TinyBlocks\Http\Internal\Server\CacheControl\Directives;
 
 /**
@@ -20,13 +21,16 @@ final readonly class ResponseCacheDirectives
     /**
      * Builds a ResponseCacheDirectives with the <code>max-age</code> directive.
      *
-     * @param int $maxAgeInWholeSeconds The maximum time in whole seconds a response may be cached.
+     * @param int|MaxAge $maxAgeInWholeSeconds The maximum time a response may be cached, in whole seconds or
+     *                                         as a named MaxAge lifetime.
      * @return ResponseCacheDirectives A directive instructing caches to store the response for at most the given
      *                                 number of seconds.
      */
-    public static function maxAge(int $maxAgeInWholeSeconds): ResponseCacheDirectives
+    public static function maxAge(int|MaxAge $maxAgeInWholeSeconds): ResponseCacheDirectives
     {
-        return new ResponseCacheDirectives(value: Directives::MAX_AGE->toHeaderValue(value: $maxAgeInWholeSeconds));
+        $seconds = MaxAgeSeconds::of(maxAge: $maxAgeInWholeSeconds);
+
+        return new ResponseCacheDirectives(value: Directives::MAX_AGE->toHeaderValue(value: $seconds));
     }
 
     /**

@@ -134,9 +134,13 @@ final class ResponseTest extends TestCase
         /** @Then the body was parsed correctly */
         self::assertSame('Hydra', $response->body()->get(key: 'name')->toString());
 
-        /** @And the underlying stream is still readable via raw() */
+        /** @And the underlying stream is still reachable via raw() */
         $raw = $response->raw()->getBody();
+
+        /** @And it can be rewound */
         $raw->rewind();
+
+        /** @And it still reads the payload */
         self::assertSame('{"name":"Hydra"}', $raw->getContents());
     }
 
@@ -156,6 +160,8 @@ final class ResponseTest extends TestCase
     {
         /** @Given a JSON string nested deeper than 64 levels */
         $json = str_repeat('{"a":', 65) . '1' . str_repeat('}', 65);
+
+        /** @And a response carrying it */
         $psrResponse = $this->factory->createResponse(200)
             ->withBody($this->factory->createStream($json));
 
@@ -210,8 +216,10 @@ final class ResponseTest extends TestCase
 
     public function testFromWhenAdvancedSeekableStreamGivenThenParsesBodyFromStart(): void
     {
-        /** @Given a seekable stream advanced past its start */
+        /** @Given a seekable stream */
         $stream = $this->factory->createStream('{"name":"Hydra"}');
+
+        /** @And it is advanced past its start */
         $stream->getContents();
 
         /** @And a 200 response using that stream */
@@ -297,7 +305,9 @@ final class ResponseTest extends TestCase
 
         /** @Then SynthesizedResponseHasNoRaw is thrown with the documented message */
         $this->expectException(SynthesizedResponseHasNoRaw::class);
-        $this->expectExceptionMessage('Response was synthesized via Response::with(...)');
+        $this->expectExceptionMessage(
+            'Response was synthesized via Response::with(...) or Response::withContent(...) and has no underlying'
+        );
 
         /** @When calling raw() */
         $response->raw();

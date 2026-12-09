@@ -7,11 +7,14 @@ namespace TinyBlocks\Http\Exceptions;
 use TinyBlocks\Http\Method;
 
 /**
- * Specialization of <code>HttpException</code> for failures that occur during transport dispatch.
+ * Specialization of <code>HttpException</code> for the PSR-18 client failures a transport maps.
  *
  * Implementations carry the URL, HTTP method, and transport-level reason associated with the
  * failed request, allowing callers to inspect what was attempted and why without unwrapping
- * the previous exception chain.
+ * the previous exception chain. It is not implemented by every failure raised during a send: the
+ * redirect failures, RedirectLimitExceeded and RedirectTargetRefused, are PSR-18 request exceptions
+ * that carry the request through <code>getRequest()</code> instead, so a catch of this interface
+ * alone does not reach them.
  */
 interface TransportFailure extends HttpException
 {

@@ -344,7 +344,10 @@ final class CodeTest extends TestCase
             'Code 200 OK'                              => ['code' => 200, 'expected' => false],
             'Code 400 Bad Request'                     => ['code' => 400, 'expected' => true],
             'Code 500 Internal Server Error'           => ['code' => 500, 'expected' => true],
-            'Code 511 Network Authentication Required' => ['code' => 511, 'expected' => true]
+            'Code 511 Network Authentication Required' => ['code' => 511, 'expected' => true],
+            'Code 520 unnamed server error'            => ['code' => 520, 'expected' => true],
+            'Code 599 unnamed server error'            => ['code' => 599, 'expected' => true],
+            'Code 600 out of range'                    => ['code' => 600, 'expected' => false]
         ];
     }
 
@@ -354,6 +357,8 @@ final class CodeTest extends TestCase
             'Code 200 OK'                    => ['code' => 200, 'expected' => true],
             'Code 201 Created'               => ['code' => 201, 'expected' => true],
             'Code 226 IM Used'               => ['code' => 226, 'expected' => true],
+            'Code 299 unnamed success'       => ['code' => 299, 'expected' => true],
+            'Code 300 Multiple Choices'      => ['code' => 300, 'expected' => false],
             'Code 500 Internal Server Error' => ['code' => 500, 'expected' => false]
         ];
     }

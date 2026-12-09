@@ -7,6 +7,7 @@ namespace TinyBlocks\Http;
 use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
+use TinyBlocks\Http\Internal\MaxAgeSeconds;
 use TinyBlocks\Http\Internal\Server\Cookies\CookieDomain;
 use TinyBlocks\Http\Internal\Server\Cookies\CookieName;
 use TinyBlocks\Http\Internal\Server\Cookies\CookiePath;
@@ -234,18 +235,18 @@ final readonly class Cookie implements Headerable
      * (last-write-wins). RFC 6265 §4.1.2.2 specifies that Max-Age takes precedence over Expires
      * when both are present, so emitting both is redundant at best and conflicting at worst.
      *
-     * @param int $seconds The replacement lifetime in seconds.
+     * @param int|MaxAge $seconds The replacement lifetime, in seconds or as a named MaxAge lifetime.
      * @return Cookie A new instance carrying the replaced <code>Max-Age</code> and no <code>Expires</code>.
      * @see https://www.rfc-editor.org/rfc/rfc6265#section-4.1.2.2
      */
-    public function withMaxAge(int $seconds): Cookie
+    public function withMaxAge(int|MaxAge $seconds): Cookie
     {
         return new Cookie(
             name: $this->name,
             path: $this->path,
             value: $this->value,
             domain: $this->domain,
-            maxAge: $seconds,
+            maxAge: MaxAgeSeconds::of(maxAge: $seconds),
             secure: $this->secure,
             expires: null,
             httpOnly: $this->httpOnly,
