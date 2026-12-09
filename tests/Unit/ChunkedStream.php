@@ -10,6 +10,10 @@ final class ChunkedStream implements StreamInterface
 {
     private int $position = 0;
 
+    private array $readCalls = [];
+
+    private bool $closed = false;
+
     private array $requestedLengths = [];
 
     public function __construct(private readonly string $payload, private readonly int $chunkSize)
@@ -23,6 +27,7 @@ final class ChunkedStream implements StreamInterface
 
     public function read(int $length): string
     {
+        $this->readCalls[] = 'read';
         $this->requestedLengths[] = $length;
 
         $chunk = substr($this->payload, $this->position, min($length, $this->chunkSize));
@@ -43,6 +48,7 @@ final class ChunkedStream implements StreamInterface
 
     public function close(): void
     {
+        $this->closed = true;
     }
 
     public function write(string $string): int
@@ -65,6 +71,16 @@ final class ChunkedStream implements StreamInterface
         return strlen($this->payload);
     }
 
+    public function isClosed(): bool
+    {
+        return $this->closed;
+    }
+
+    public function readCalls(): array
+    {
+        return $this->readCalls;
+    }
+
     public function isReadable(): bool
     {
         return true;
@@ -82,6 +98,8 @@ final class ChunkedStream implements StreamInterface
 
     public function getContents(): string
     {
+        $this->readCalls[] = 'getContents';
+
         return substr($this->payload, $this->position);
     }
 
@@ -97,6 +115,8 @@ final class ChunkedStream implements StreamInterface
 
     public function __toString(): string
     {
+        $this->readCalls[] = '__toString';
+
         return $this->payload;
     }
 }

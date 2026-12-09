@@ -21,8 +21,6 @@ use TinyBlocks\Http\Internal\Server\Stream\StreamFactory;
  */
 final readonly class Body
 {
-    private const int DEFAULT_MAX_BYTES = (16 * 1024 * 1024);
-
     private function __construct(private array $data)
     {
     }
@@ -54,7 +52,7 @@ final readonly class Body
     {
         $content = BoundedContent::from(
             stream: $response->getBody(),
-            maxBytes: ($maxBytes ?? Body::DEFAULT_MAX_BYTES)
+            maxBytes: $maxBytes
         );
 
         return new Body(data: JsonPayload::from(content: $content->toString())->toArray());

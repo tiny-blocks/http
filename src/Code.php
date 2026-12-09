@@ -15,12 +15,18 @@ namespace TinyBlocks\Http;
  * Server error (500 to 599)
  *
  * The <code>is*()</code> instance helpers validate by enum case, so they cover only the status codes
- * represented here. Status codes outside this list (for example 250) return false for every helper.
+ * represented here. Status codes outside this list (for example 250) return false for every instance
+ * helper. The static <code>isSuccessCode()</code> and <code>isErrorCode()</code> check the numeric range
+ * instead, so 250 is a success code and 520 an error code.
  *
  * @see https://developer.mozilla.org/en-US/docs/Web/HTTP/Status#information_responses
  */
 enum Code: int
 {
+    private const int LAST_ERROR = 599;
+
+    private const int LAST_SUCCESS = 299;
+
     # Informational 1xx
     case CONTINUE = 100;
     case SWITCHING_PROTOCOLS = 101;
@@ -93,14 +99,14 @@ enum Code: int
     case NETWORK_AUTHENTICATION_REQUIRED = 511;
 
     /**
-     * Tells whether the given code falls in the error range (4xx or 5xx).
+     * Tells whether the given code falls in the error range, 400 to 599, named by the enum or not.
      *
      * @param int $code The HTTP status code to check.
      * @return bool True when the code falls in the error range, otherwise false.
      */
     public static function isErrorCode(int $code): bool
     {
-        return $code >= Code::BAD_REQUEST->value && $code <= Code::NETWORK_AUTHENTICATION_REQUIRED->value;
+        return $code >= Code::BAD_REQUEST->value && $code <= Code::LAST_ERROR;
     }
 
     /**
@@ -115,14 +121,14 @@ enum Code: int
     }
 
     /**
-     * Tells whether the given code falls in the success range (2xx).
+     * Tells whether the given code falls in the success range, 200 to 299, named by the enum or not.
      *
      * @param int $code The HTTP status code to check.
      * @return bool True when the code falls in the success range, otherwise false.
      */
     public static function isSuccessCode(int $code): bool
     {
-        return $code >= Code::OK->value && $code <= Code::IM_USED->value;
+        return $code >= Code::OK->value && $code <= Code::LAST_SUCCESS;
     }
 
     /**

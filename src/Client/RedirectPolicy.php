@@ -1,0 +1,84 @@
+<?php
+
+declare(strict_types=1);
+
+namespace TinyBlocks\Http\Client;
+
+use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\StreamFactoryInterface;
+use Psr\Http\Message\UriFactoryInterface;
+use TinyBlocks\Http\Internal\Client\RedirectedRequest;
+use TinyBlocks\Http\Internal\Client\RedirectingClient;
+
+/**
+ * Opt-in policy that follows 301, 302, 303, 307 and 308 redirects up to a number of hops.
+ *
+ * <p>The policy is applied to a PSR-18 client as a decorator. Apply it to the client that talks to
+ * the network, beneath every decorator that sets headers, such as {@see HeaderSettingClient}, so
+ * that each hop leaves through the policy and no credential set by an outer layer reaches another
+ * origin.</p>
+ *
+ * <p>A relative <code>Location</code> is resolved against the URL of the request that was redirected,
+ * following RFC 3986, and an absolute one is the next target once normalized the same way: dot segments
+ * removed and the fragment dropped. No reference to a redirect response is kept, so it is released
+ * before the next hop is sent, and when the limit or a refused target is raised. Its stream closes once
+ * nothing else references it, so a body that the final response shares stays open. A 303 is followed
+ * with a GET without a body and without the headers that describe one, unless the request was a HEAD.
+ * Every other redirect keeps the method and the body, and is returned unfollowed when that body cannot
+ * be rewound. The <code>Authorization</code>, <code>Proxy-Authorization</code> and <code>Cookie</code>
+ * headers are dropped when the target leaves the origin of the request, whichever layer set them.</p>
+ *
+ * <p>A redirect beyond the last hop allowed raises {@see RedirectLimitExceeded}, and a target that is
+ * not an absolute <code>http</code> or <code>https</code> URL, or not <code>https</code> for an
+ * https-only policy, raises {@see RedirectTargetRefused}. A redirect without a
+ * <code>Location</code> is returned as the response.</p>
+ *
+ * @see https://www.rfc-editor.org/rfc/rfc9110#section-15.4
+ */
+final readonly class RedirectPolicy
+{
+    private function __construct(private int $maxHops, private array $schemes)
+    {
+    }
+
+    /**
+     * Creates a RedirectPolicy that follows up to the given number of hops, over http and https.
+     *
+     * @param int $maxHops The number of redirects followed for a single request. Values below one follow none,
+     *                     and a redirect then raises RedirectLimitExceeded.
+     * @return RedirectPolicy The created instance.
+     */
+    public static function upTo(int $maxHops): RedirectPolicy
+    {
+        return new RedirectPolicy(maxHops: $maxHops, schemes: ['http', 'https']);
+    }
+
+    /**
+     * Returns a PSR-18 client that sends through the given one and follows redirects under this policy.
+     *
+     * @param ClientInterface $client The client each hop is sent through, the one closest to the network.
+     * @param UriFactoryInterface&StreamFactoryInterface $factory The PSR-17 factory used to build the URI of
+     *                                                            each target and the empty body of a 303.
+     * @return ClientInterface A client following redirects under this policy.
+     */
+    public function applyTo(
+        ClientInterface $client,
+        UriFactoryInterface&StreamFactoryInterface $factory
+    ): ClientInterface {
+        return new RedirectingClient(
+            client: $client,
+            maxHops: $this->maxHops,
+            redirected: RedirectedRequest::using(factory: $factory, schemes: $this->schemes)
+        );
+    }
+
+    /**
+     * Returns a copy of the RedirectPolicy that follows https targets only.
+     *
+     * @return RedirectPolicy A new instance refusing every target that is not https.
+     */
+    public function httpsOnly(): RedirectPolicy
+    {
+        return new RedirectPolicy(maxHops: $this->maxHops, schemes: ['https']);
+    }
+}

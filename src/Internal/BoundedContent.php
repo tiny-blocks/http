@@ -9,24 +9,30 @@ use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
 
 final readonly class BoundedContent
 {
+    private const int DEFAULT_MAX_BYTES = (16 * 1024 * 1024);
+
+    private const int BYTES_PER_READ_CHUNK = 65536;
+
     private function __construct(private string $value)
     {
     }
 
-    public static function from(StreamInterface $stream, int $maxBytes): BoundedContent
+    public static function from(StreamInterface $stream, ?int $maxBytes): BoundedContent
     {
-        if ($stream->isSeekable()) {
-            $stream->rewind();
-        }
-
-        $content = BoundedContent::readUpTo(limit: ($maxBytes + 1), stream: $stream);
+        $ceiling = ($maxBytes ?? BoundedContent::DEFAULT_MAX_BYTES);
 
         if ($stream->isSeekable()) {
             $stream->rewind();
         }
 
-        if (strlen($content) > $maxBytes) {
-            throw ResponseBodyTooLarge::of(maxBytes: $maxBytes);
+        $content = BoundedContent::readUpTo(limit: ($ceiling + 1), stream: $stream);
+
+        if ($stream->isSeekable()) {
+            $stream->rewind();
+        }
+
+        if (strlen($content) > $ceiling) {
+            throw ResponseBodyTooLarge::of(maxBytes: $ceiling);
         }
 
         return new BoundedContent(value: $content);
@@ -37,7 +43,7 @@ final readonly class BoundedContent
         $content = '';
 
         while (strlen($content) < $limit) {
-            $chunk = $stream->read(($limit - strlen($content)));
+            $chunk = $stream->read(min(BoundedContent::BYTES_PER_READ_CHUNK, ($limit - strlen($content))));
 
             if ($chunk === '') {
                 return $content;

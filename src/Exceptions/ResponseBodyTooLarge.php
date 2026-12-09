@@ -17,7 +17,7 @@ final class ResponseBodyTooLarge extends RuntimeException implements HttpExcepti
 {
     private const string REASON_TEMPLATE = 'Response body exceeds the maximum of %d bytes.';
 
-    private function __construct(int $maxBytes)
+    private function __construct(private readonly int $maxBytes)
     {
         $template = ResponseBodyTooLarge::REASON_TEMPLATE;
 
@@ -33,5 +33,15 @@ final class ResponseBodyTooLarge extends RuntimeException implements HttpExcepti
     public static function of(int $maxBytes): ResponseBodyTooLarge
     {
         return new ResponseBodyTooLarge(maxBytes: $maxBytes);
+    }
+
+    /**
+     * Returns the byte ceiling that was crossed.
+     *
+     * @return int The maximum number of bytes the response body may carry.
+     */
+    public function maxBytes(): int
+    {
+        return $this->maxBytes;
     }
 }
