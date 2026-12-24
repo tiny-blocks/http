@@ -15,15 +15,14 @@ use TinyBlocks\Http\Internal\Client\ClientDispatch;
 /**
  * PSR-18-backed {@see Transport} that dispatches each request through a real HTTP client.
  *
- * Builds PSR-7 request messages using a PSR-17 factory, serializes the body as JSON,
- * and maps PSR-18 client exceptions to typed library exceptions. A library exception raised by
- * a client decorator, such as one following redirects, passes through as is. Responses are buffered by
- * default. A transport created through <code>streaming()</code> leaves every body unread.
+ * Builds PSR-7 request messages using a PSR-17 factory, sends the body as JSON, or as a form when the request
+ * was given one through {@see Request::withFormBody()}, and maps PSR-18 client exceptions to typed library
+ * exceptions. A library exception raised by a client decorator, such as one following redirects, passes through
+ * as is. Responses are buffered by default. A transport created through <code>streaming()</code> leaves every
+ * body unread.
  */
 final readonly class NetworkTransport implements Transport
 {
-    private const int JSON_FLAGS = (JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-
     private function __construct(
         private RequestFactoryInterface&StreamFactoryInterface $factory,
         private ClientDispatch $dispatch,
@@ -91,11 +90,10 @@ final readonly class NetworkTransport implements Transport
         $psrRequest = $this->factory->createRequest($request->method()->value, $request->url());
         $psrRequest = $request->headers()->applyTo(message: $psrRequest);
 
-        $body = $request->body();
+        $body = $request->encodedBody();
 
         if (!is_null($body)) {
-            $encoded = json_encode($body, NetworkTransport::JSON_FLAGS);
-            $psrRequest = $psrRequest->withBody($this->factory->createStream($encoded));
+            $psrRequest = $psrRequest->withBody($this->factory->createStream($body));
         }
 
         $psrResponse = $this->dispatch->send(request: $request, psrRequest: $psrRequest);

@@ -103,6 +103,21 @@ final class ResponseBodyCeilingTest extends TestCase
         Response::from(response: $psrResponse, maxBytes: (strlen($payload) - 1));
     }
 
+    public function testFromWhenBodyExceedsCeilingGivenThenTheFailureCarriesTheCeiling(): void
+    {
+        /** @Given a response whose body is larger than three bytes */
+        $psrResponse = $this->factory->createResponse()->withBody($this->factory->createStream('{"id":1}'));
+
+        try {
+            /** @When wrapping it with a ceiling of three bytes */
+            Response::from(response: $psrResponse, maxBytes: 3);
+            self::fail('ResponseBodyTooLarge was expected.');
+        } catch (ResponseBodyTooLarge $failure) {
+            /** @Then the failure exposes the ceiling that was crossed */
+            self::assertSame(3, $failure->maxBytes());
+        }
+    }
+
     public function testFromResponseWhenBodyExceedsCeilingThenLeavesTheCallerStreamOpen(): void
     {
         /** @Given a caller stream */

@@ -50,6 +50,39 @@ final class RequestTest extends TestCase
         self::assertNull($request->body());
     }
 
+    #[DataProvider('forms')]
+    public function testWithFormBodyWhenFieldsGivenThenEncodesThem(array $fields, string $expected): void
+    {
+        /** @Given a request without a body */
+        $request = Request::post(url: '/oauth/token');
+
+        /** @When a form is set */
+        $updated = $request->withFormBody(fields: $fields);
+
+        /** @Then the body is encoded as a form */
+        self::assertSame($expected, $updated->encodedBody());
+
+        /** @And the fields are still exposed as they were given */
+        self::assertSame($fields, $updated->body());
+    }
+
+    #[DataProvider('jsonBodies')]
+    public function testEncodedBodyWhenNoFormGivenThenEncodesAsJson(?array $body, ?string $expected): void
+    {
+        /** @Given a request built with a form Content-Type set by hand */
+        $request = Request::post(
+            url: '/v1/orders',
+            body: $body,
+            headers: Headers::from(ContentType::applicationFormUrlencoded())
+        );
+
+        /** @When the encoded body is asked for */
+        $encoded = $request->encodedBody();
+
+        /** @Then the header does not change the encoding */
+        self::assertSame($expected, $encoded);
+    }
+
     public function testWithHeaderWhenNewNameGivenThenAppendsHeader(): void
     {
         /** @Given a request with no custom headers */
@@ -156,6 +189,22 @@ final class RequestTest extends TestCase
         self::assertSame('application/json', $request->headers()->get('Content-Type'));
     }
 
+    #[DataProvider('copies')]
+    public function testCopyWhenTheRequestCarriesAFormThenKeepsTheForm(Closure $copy): void
+    {
+        /** @Given a request carrying a form */
+        $request = Request::post(url: '/oauth/token')->withFormBody(fields: ['scope' => 'read write']);
+
+        /** @When it is copied with another part replaced */
+        $copied = $copy($request);
+
+        /** @Then the form is kept */
+        self::assertSame('scope=read+write', $copied->encodedBody());
+
+        /** @And so is the header describing it */
+        self::assertSame('application/x-www-form-urlencoded', $copied->headers()->get(name: 'Content-Type'));
+    }
+
     #[DataProvider('shortcutWithHeadersCases')]
     public function testShortcutWhenHeadersGivenThenHeadersIsPropagated(Closure $factory, Headers $headers): void
     {
@@ -166,6 +215,22 @@ final class RequestTest extends TestCase
 
         /** @Then the headers are propagated unchanged */
         self::assertSame($headers, $request->headers());
+    }
+
+    public function testWithFormBodyWhenContentTypeAlreadySetThenKeepsIt(): void
+    {
+        /** @Given a request with a Content-Type of its own */
+        $request = Request::post(url: '/oauth/token')
+            ->withHeader(name: 'content-type', value: 'application/x-www-form-urlencoded; charset=utf-8');
+
+        /** @When a form is set */
+        $updated = $request->withFormBody(fields: ['scope' => 'read']);
+
+        /** @Then the header is kept, and it is the only one */
+        self::assertSame(
+            ['content-type' => 'application/x-www-form-urlencoded; charset=utf-8'],
+            $updated->headers()->toArray()
+        );
     }
 
     public function testWithHeaderWhenExistingNameGivenThenReplacesHeader(): void
@@ -214,6 +279,35 @@ final class RequestTest extends TestCase
         /** @Then the lookup succeeds regardless of case */
         self::assertTrue($request->headers()->has('content-type'));
         self::assertSame('application/json', $request->headers()->get('CONTENT-TYPE'));
+    }
+
+    public function testWithFormBodyWhenTheRequestHasPartsThenKeepsTheOthers(): void
+    {
+        /** @Given a request with a JSON body and every other part */
+        $request = Request::put(
+            url: '/v1/orders',
+            body: ['amount' => 1000],
+            headers: Headers::fromArray(entries: ['X-Trace-Id' => 'abc-123']),
+            queryParameters: ['dry' => 1]
+        );
+
+        /** @When a form replaces the body */
+        $updated = $request->withFormBody(fields: ['amount' => 2000]);
+
+        /** @Then the URL, the method and the query parameters are kept */
+        self::assertSame(
+            ['/v1/orders', Method::PUT, ['dry' => 1]],
+            [$updated->url(), $updated->method(), $updated->queryParameters()]
+        );
+
+        /** @And the Content-Type is added to the headers */
+        self::assertSame(
+            ['X-Trace-Id' => 'abc-123', 'Content-Type' => 'application/x-www-form-urlencoded'],
+            $updated->headers()->toArray()
+        );
+
+        /** @And the original request still carries JSON */
+        self::assertSame('{"amount":1000}', $request->encodedBody());
     }
 
     public function testWithHeaderWhenCasingDiffersThenReplacesExistingEntry(): void
@@ -328,6 +422,49 @@ final class RequestTest extends TestCase
         self::assertNotSame($request, $updated);
         self::assertSame(['order' => 'asc'], $updated->queryParameters());
         self::assertSame(['sort' => 'name'], $request->queryParameters());
+    }
+
+    public static function forms(): array
+    {
+        return [
+            'text'              => [['grant_type' => 'client_credentials'], 'grant_type=client_credentials'],
+            'no fields'         => [[], ''],
+            'booleans'          => [['active' => true, 'deleted' => false], 'active=1&deleted=0'],
+            'numbers'           => [['amount' => 1000, 'rate' => 1.5], 'amount=1000&rate=1.5'],
+            'an empty text'     => [['name' => '', 'age' => 1], 'name=&age=1'],
+            'null fields'       => [['name' => null, 'tags' => ['a', null, 'c']], 'tags%5B0%5D=a&tags%5B2%5D=c'],
+            'empty arrays'      => [['tags' => [], 'age' => 1], 'age=1'],
+            'nested arrays'     => [['card' => ['holder' => ['name' => 'Ada']]], 'card%5Bholder%5D%5Bname%5D=Ada'],
+            'reserved symbols'  => [['redirect' => 'https://a.b/?c=d&e'], 'redirect=https%3A%2F%2Fa.b%2F%3Fc%3Dd%26e'],
+            'spaces and pluses' => [['name' => 'a b+c'], 'name=a+b%2Bc']
+        ];
+    }
+
+    public static function copies(): array
+    {
+        return [
+            'withUrl'             => [static fn(Request $request): Request => $request->withUrl(url: '/v2/token')],
+            'withHeader'          => [
+                static fn(Request $request): Request => $request->withHeader(name: 'X-Trace-Id', value: 'abc-123')
+            ],
+            'withMergedHeaders'   => [
+                static fn(Request $request): Request => $request->withMergedHeaders(
+                    defaults: Headers::from(ContentType::applicationJson())
+                )
+            ],
+            'withQueryParameters' => [
+                static fn(Request $request): Request => $request->withQueryParameters(queryParameters: ['a' => 1])
+            ]
+        ];
+    }
+
+    public static function jsonBodies(): array
+    {
+        return [
+            'absent' => [null, null],
+            'empty'  => [[], '[]'],
+            'fields' => [['url' => 'https://a.b', 'active' => true], '{"url":"https://a.b","active":true}']
+        ];
     }
 
     public static function noBodyShortcutCases(): array

@@ -5,20 +5,27 @@ declare(strict_types=1);
 namespace Test\TinyBlocks\Http\Unit;
 
 use Nyholm\Psr7\Factory\Psr17Factory;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use TinyBlocks\Http\BaseUrlSchemes;
 use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\Client\Response;
 use TinyBlocks\Http\Client\Transports\InMemoryTransport;
 use TinyBlocks\Http\Client\Transports\NetworkTransport;
 use TinyBlocks\Http\Code;
 use TinyBlocks\Http\Exceptions\BaseUrlIsInvalid;
+use TinyBlocks\Http\Exceptions\BaseUrlIsNotHttps;
 use TinyBlocks\Http\Exceptions\HttpConfigurationInvalid;
+use TinyBlocks\Http\Exceptions\MalformedPath;
 use TinyBlocks\Http\Headers;
 use TinyBlocks\Http\Http;
 use TinyBlocks\Http\HttpBuilder;
 
 final class HttpBuilderTest extends TestCase
 {
+    private const string NOT_HTTPS_PATTERN = '#^Base URL is not https\. An http:// or empty base URL is refused when '
+        . 'only https is accepted\.$#D';
+
     public function testWithBaseUrlWhenHttpGivenThenAccepts(): void
     {
         /** @Given an empty builder */
@@ -74,6 +81,22 @@ final class HttpBuilderTest extends TestCase
 
         /** @Then a new builder instance is returned */
         self::assertNotSame($original, $updated);
+    }
+
+    #[DataProvider('baseUrlsThatAreNotHttps')]
+    public function testBuildWhenSchemesNotGivenThenAcceptsAnyBaseUrl(string $url, string $expected): void
+    {
+        /** @Given a transport */
+        $transport = InMemoryTransport::with(responses: [Response::with(code: Code::OK)]);
+
+        /** @And a builder that does not name the accepted schemes */
+        $builder = Http::create()->withBaseUrl(url: $url)->withTransport(transport: $transport);
+
+        /** @When the client is built and sends a request */
+        $builder->build()->send(request: Request::get(url: '/v1/items'));
+
+        /** @Then the request leaves under the base URL */
+        self::assertSame($expected, $transport->lastReceivedRequest()?->url());
     }
 
     public function testWithBaseUrlWhenUppercaseHttpsGivenThenAccepts(): void
@@ -139,6 +162,40 @@ final class HttpBuilderTest extends TestCase
         self::assertSame(Code::OK, $response->code());
     }
 
+    #[DataProvider('baseUrlsThatAreNotHttps')]
+    public function testBuildWhenHttpAcceptedAgainThenAcceptsAnyBaseUrl(string $url, string $expected): void
+    {
+        /** @Given a transport */
+        $transport = InMemoryTransport::with(responses: [Response::with(code: Code::OK)]);
+
+        /** @And a builder accepting https only */
+        $builder = Http::create()
+            ->withBaseUrl(url: $url)
+            ->withTransport(transport: $transport)
+            ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY);
+
+        /** @When http is accepted again and a request is sent */
+        $builder
+            ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTP_AND_HTTPS)
+            ->build()
+            ->send(request: Request::get(url: '/v1/items'));
+
+        /** @Then the request leaves under the base URL */
+        self::assertSame($expected, $transport->lastReceivedRequest()?->url());
+    }
+
+    #[DataProvider('refusedBuilders')]
+    public function testBuildWhenOnlyHttpsAcceptedThenBaseUrlIsNotHttps(HttpBuilder $builder): void
+    {
+        /** @Given a builder accepting https only, with a base URL that is not https */
+        /** @Then an exception that does not carry the base URL is raised */
+        $this->expectException(BaseUrlIsNotHttps::class);
+        $this->expectExceptionMessageMatches(self::NOT_HTTPS_PATTERN);
+
+        /** @When the client is built */
+        $builder->build();
+    }
+
     public function testBuildWhenDefaultHeadersProvidedThenReachTransport(): void
     {
         /** @Given a capturing client */
@@ -173,6 +230,24 @@ final class HttpBuilderTest extends TestCase
         self::assertNotSame($original, $updated);
     }
 
+    public function testBuildWhenOnlyHttpsAcceptedThenAcceptsAnHttpsBaseUrl(): void
+    {
+        /** @Given a transport */
+        $transport = InMemoryTransport::with(responses: [Response::with(code: Code::OK)]);
+
+        /** @And a builder accepting https only, with the scheme in another case */
+        $builder = Http::create()
+            ->withBaseUrl(url: 'HTTPS://api.example.com')
+            ->withTransport(transport: $transport)
+            ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY);
+
+        /** @When the client is built and sends a request */
+        $builder->build()->send(request: Request::get(url: '/v1/items'));
+
+        /** @Then the request leaves under the base URL */
+        self::assertSame('HTTPS://api.example.com/v1/items', $transport->lastReceivedRequest()?->url());
+    }
+
     public function testWithBaseUrlWhenInvokedThenOriginalBuilderStillThrows(): void
     {
         /** @Given an empty builder */
@@ -186,6 +261,23 @@ final class HttpBuilderTest extends TestCase
 
         /** @When calling build on the original builder */
         $original->build();
+    }
+
+    #[DataProvider('urlsOutsideTheBaseUrl')]
+    public function testSendWhenOnlyHttpsAcceptedThenNoUrlGoesAroundTheBaseUrl(string $url): void
+    {
+        /** @Given an Http accepting an https base URL only */
+        $http = Http::create()
+            ->withBaseUrl(url: 'https://api.example.com')
+            ->withTransport(transport: InMemoryTransport::with(responses: []))
+            ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY)
+            ->build();
+
+        /** @Then the request is refused before it reaches the transport */
+        $this->expectException(MalformedPath::class);
+
+        /** @When a request whose URL names a scheme or a host is sent */
+        $http->send(request: Request::get(url: $url));
     }
 
     public function testWithTransportWhenInvokedThenOriginalBuilderStillThrows(): void
@@ -289,6 +381,43 @@ final class HttpBuilderTest extends TestCase
         $builder->withBaseUrl(url: '//host');
     }
 
+    public function testBuildWhenBuilderConstructedWithAnFtpBaseUrlThenBaseUrlIsInvalid(): void
+    {
+        /** @Given a builder constructed with a base URL no builder method accepts */
+        $builder = new HttpBuilder(
+            baseUrl: 'ftp://api.example.com',
+            transport: InMemoryTransport::with(responses: []),
+            defaultHeaders: null
+        );
+
+        /** @Then an exception describing the invalid base URL is raised */
+        $this->expectException(BaseUrlIsInvalid::class);
+
+        /** @When the client is built */
+        $builder->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY)->build();
+    }
+
+    public function testWithBaseUrlSchemesWhenInvokedThenKeepsTheRestOfTheConfiguration(): void
+    {
+        /** @Given a transport */
+        $transport = InMemoryTransport::with(responses: [Response::with(code: Code::OK)]);
+
+        /** @And a fully configured builder */
+        $builder = Http::create()
+            ->withBaseUrl(url: 'https://api.example.com')
+            ->withTransport(transport: $transport)
+            ->withDefaultHeaders(headers: Headers::fromArray(entries: ['X-Trace-Id' => 'abc-123']));
+
+        /** @When the accepted schemes are given and a request is sent */
+        $builder
+            ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY)
+            ->build()
+            ->send(request: Request::get(url: '/v1/items'));
+
+        /** @Then the request carries the configuration of the builder */
+        self::assertSame('abc-123', $transport->lastReceivedRequest()?->headers()->get(name: 'X-Trace-Id'));
+    }
+
     public function testWithBaseUrlWhenSchemeEmbeddedInPathGivenThenThrowsBaseUrlIsInvalid(): void
     {
         /** @Given an empty builder */
@@ -299,5 +428,57 @@ final class HttpBuilderTest extends TestCase
 
         /** @When setting a base URL with the scheme embedded mid-string */
         $builder->withBaseUrl(url: 'example.com?redirect=https://api.example.com');
+    }
+
+    public static function refusedBuilders(): array
+    {
+        $transport = InMemoryTransport::with(responses: []);
+        $restricted = Http::create()->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY);
+
+        return [
+            'http, schemes given first' => [
+                $restricted
+                    ->withBaseUrl(url: 'http://api.example.com')
+                    ->withTransport(transport: $transport)
+                    ->withDefaultHeaders(headers: Headers::empty())
+            ],
+            'http, schemes given last'  => [
+                Http::create()
+                    ->withBaseUrl(url: 'http://api.example.com')
+                    ->withTransport(transport: $transport)
+                    ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY)
+            ],
+            'http in capital letters'   => [
+                Http::create()
+                    ->withBaseUrl(url: 'HTTP://api.example.com')
+                    ->withTransport(transport: $transport)
+                    ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY)
+            ],
+            'an empty base URL'         => [
+                Http::create()
+                    ->withBaseUrl(url: '')
+                    ->withTransport(transport: $transport)
+                    ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY)
+            ]
+        ];
+    }
+
+    public static function urlsOutsideTheBaseUrl(): array
+    {
+        return [
+            'http'              => ['http://api.example.com/v1/items'],
+            'https'             => ['https://files.example.com/v1/items'],
+            'capitalized http'  => ['HTTP://api.example.com/v1/items'],
+            'protocol relative' => ['//files.example.com/v1/items'],
+            'backslashes'       => ['\\\\files.example.com/v1/items']
+        ];
+    }
+
+    public static function baseUrlsThatAreNotHttps(): array
+    {
+        return [
+            'http'  => ['http://localhost:8080', 'http://localhost:8080/v1/items'],
+            'empty' => ['', '/v1/items']
+        ];
     }
 }

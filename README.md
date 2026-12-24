@@ -7,6 +7,7 @@
 * [How to use](#how-to-use)
     + [Server](#server)
         - [Decoding a request](#decoding-a-request)
+        - [Reading the Forwarded header](#reading-the-forwarded-header)
         - [Creating a response](#creating-a-response)
         - [Named max-age values](#named-max-age-values)
         - [Pagination links](#pagination-links)
@@ -14,14 +15,18 @@
         - [Status code](#status-code)
     + [Client](#client)
         - [Building Http with a PSR-18 client and PSR-17 factories](#building-http-with-a-psr-18-client-and-psr-17-factories)
+        - [Accepting https only](#accepting-https-only)
         - [Making a request](#making-a-request)
+        - [Sending a form](#sending-a-form)
         - [Reading the response](#reading-the-response)
         - [Query parameters](#query-parameters)
         - [Custom headers and content type](#custom-headers-and-content-type)
         - [Default headers](#default-headers)
         - [Setting the User-Agent](#setting-the-user-agent)
+        - [Writing the Forwarded header](#writing-the-forwarded-header)
         - [Error handling](#error-handling)
         - [Retrying failed requests](#retrying-failed-requests)
+        - [Retrying interrupted responses](#retrying-interrupted-responses)
         - [Backoff policies](#backoff-policies)
         - [Honoring Retry-After](#honoring-retry-after)
         - [Following redirects](#following-redirects)
@@ -48,7 +53,8 @@ The library covers both sides of an HTTP exchange:
   [tiny-blocks/time](https://github.com/tiny-blocks/time).
 
 Shared primitives at `TinyBlocks\Http\`: `Method`, `Code`, `Headers`, `Headerable`, `ContentType`, `MimeType`,
-`Charset`, `Cookie`, `SameSite`, `CacheControl`, `ResponseCacheDirectives`, `Link`, `LinkRelation`, `UserAgent`.
+`Charset`, `Cookie`, `SameSite`, `CacheControl`, `ResponseCacheDirectives`, `Link`, `LinkRelation`, `UserAgent`,
+`Forwarded`, `ForwardedElement`, `ForwardedElements`, `ForwardedNode`, `BaseUrlSchemes`.
 
 ## Installation
 
@@ -126,6 +132,64 @@ $trace = $request->header(name: 'X-Trace-Id');                 # typed Attribute
 $sort = $request->query()->get(key: 'sort')->toString();
 $rawBody = $request->rawBody();                                 # exact bytes, undecoded
 ```
+
+#### Reading the Forwarded header
+
+`Forwarded` reads the [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) header a proxy adds to the request it
+forwards. Each proxy appends an element after the ones it received, so the closest proxy comes last.
+
+**The header can be forged.** A client sends any element it likes, and your proxies append theirs after it. The first
+element is whatever the client wrote, so `Forwarded` has no `first()` and no `clientIp()`. Name the hop you trust with
+`hopFromEnd(...)`, counting from the end. The position is the number of proxies you control that append an element, and
+it comes from your infrastructure, never from the request:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use Psr\Http\Message\ServerRequestInterface;
+use TinyBlocks\Http\Forwarded;
+
+/** @var ServerRequestInterface $psrRequest */
+$forwarded = Forwarded::fromMessage(message: $psrRequest);
+
+# Forwarded: for=203.0.113.9, for="192.0.2.43:47011";proto=https
+# One proxy of ours appends an element. The first element came from the client.
+$element = $forwarded->hopFromEnd(position: 1);
+
+$element?->for()?->address(); # "192.0.2.43"
+$element?->for()?->port();    # 47011
+$element?->proto();           # "https"
+```
+
+With two proxies of yours in a row, position 2 is what the outermost one appended, and its `for` node is the client
+that connected to it. Trust it only when the application cannot be reached around those proxies and each of them always
+appends its element. `hopFromEnd(...)` returns null when there is no element at that position.
+
+`elements()` returns every one of them, for logs and diagnostics, as a `ForwardedElements`, a collection from
+[tiny-blocks/collection](https://github.com/tiny-blocks/collection). Do not read an address from its first positions,
+which the client can forge.
+
+An element exposes `for()`, `by()`, `host()` and `proto()`, each one null when absent. Nodes, the values of `for` and
+`by`, are one of:
+
+| Node                       | `address()`      | `port()` | Predicate        |
+|----------------------------|------------------|----------|------------------|
+| IPv4 `192.0.2.43:80`       | `"192.0.2.43"`   | `80`     |                  |
+| IPv6 `[2001:db8::17]:80`   | `"2001:db8::17"` | `80`     |                  |
+| Unknown `unknown`          | null             | null     | `isUnknown()`    |
+| Obfuscated `_hidden`       | null             | null     | `isObfuscated()` |
+
+`port()` is null when the port is absent or obfuscated (`192.0.2.43:_https`), and `toString()` returns the node as
+written.
+
+Reading is strict. A header that does not follow the RFC raises `ForwardedIsInvalid`: a repeated parameter, a quote left
+open, a node with a port or an IPv6 address left unquoted, a space around `;`, or a port outside 1 to 65535. The message
+names the part that was refused and never carries its value. Parameter names are case-insensitive, unknown parameters
+are kept, and empty list entries are skipped. `fromMessage(...)` reads every line of a repeated header on its own, and
+`Forwarded::from(value: $value)` reads a single value. A request without the header gives a `Forwarded` without
+elements.
 
 #### Creating a response
 
@@ -413,6 +477,42 @@ $http = Http::with(
 );
 ```
 
+#### Accepting https only
+
+A client accepts an `http` or `https` base URL. `withBaseUrlSchemes(...)` restricts it to `https`, whatever the case of
+the scheme and the order of the calls. `build()` raises `BaseUrlIsNotHttps`, so a wrong configuration fails before any
+request is sent. A local environment picks the other case, and the chain stays the same:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use TinyBlocks\Http\BaseUrlSchemes;
+use TinyBlocks\Http\Client\Transports\NetworkTransport;
+use TinyBlocks\Http\Http;
+
+$schemes = getenv('APP_ENV') === 'local' ? BaseUrlSchemes::HTTP_AND_HTTPS : BaseUrlSchemes::HTTPS_ONLY;
+
+$http = Http::create()
+    ->withBaseUrl(url: 'https://api.example.com')
+    ->withTransport(transport: NetworkTransport::with(client: $client, factory: $factory))
+    ->withBaseUrlSchemes(schemes: $schemes)
+    ->build();
+```
+
+| Case             | Base URL accepted                                                                   |
+|------------------|-------------------------------------------------------------------------------------|
+| `HTTPS_ONLY`     | `https://`.                                                                         |
+| `HTTP_AND_HTTPS` | `http://`, `https://` and the empty base URL. The one in effect when none is given. |
+
+- Only the builder has this setting. `Http::with(...)` accepts every base URL of `HTTP_AND_HTTPS`.
+- `HTTPS_ONLY` refuses an empty base URL, because nothing in it says the requests leave over `https`.
+- A request cannot go around the base URL. One whose URL carries a scheme, `https` included, or a host raises
+  `MalformedPath`, whatever the accepted schemes.
+- Redirects are followed by the PSR-18 client, beyond the reach of this setting. Turn them off there or restrict them
+  with `RedirectPolicy::httpsOnly()`, see [Following redirects](#following-redirects).
+
 #### Making a request
 
 Six shortcut factories cover the most common HTTP methods. Supply only the arguments the request needs. The `body`,
@@ -470,6 +570,43 @@ Method::POST->isSafe();       # false
 Method::PUT->isIdempotent();  # true  (RFC 9110 §9.2.2)
 Method::POST->isIdempotent(); # false
 ```
+
+#### Sending a form
+
+An array body is sent as JSON. `withFormBody(...)` replaces it with a form, sent as
+`application/x-www-form-urlencoded`. It works with every method, `PUT` and `PATCH` included:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use TinyBlocks\Http\Client\Request;
+
+$request = Request::post(url: '/oauth/token')
+    ->withFormBody(fields: ['grant_type' => 'client_credentials', 'scope' => 'read write']);
+
+$request->encodedBody(); # "grant_type=client_credentials&scope=read+write"
+
+$response = $http->send(request: $request);
+```
+
+The `Content-Type` header is set to `application/x-www-form-urlencoded` unless the request already carries one, and it
+wins over the default headers and the JSON defaults. `Accept` stays `application/json`. Only `withFormBody(...)` changes
+the encoding: a request with an array body and a form `Content-Type` set by hand is still sent as JSON.
+
+| Field value          | Sent as                                                               |
+|----------------------|-----------------------------------------------------------------------|
+| `true`, `false`      | `1`, `0`. Give the string `'true'` to a server that expects the word. |
+| null                 | Nothing. The field is omitted, inside nested arrays too.              |
+| An empty array       | Nothing. The field is omitted.                                        |
+| An empty string      | `name=`                                                               |
+| `['a', 'b']`         | `tags[0]=a&tags[1]=b`, with the brackets percent-encoded.             |
+| `['city' => 'Lyon']` | `address[city]=Lyon`, with the brackets percent-encoded.              |
+| A space              | `+`                                                                   |
+
+`body()` returns the fields as they were given, and `encodedBody()` returns the body exactly as it is sent, JSON or
+form, for a test or a custom transport.
 
 #### Reading the response
 
@@ -712,6 +849,39 @@ $response = $http->send(
 );
 ```
 
+#### Writing the Forwarded header
+
+`Forwarded` implements `Headerable`. A proxy appends an element for the request it received to the ones already there:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use Psr\Http\Message\ServerRequestInterface;
+use TinyBlocks\Http\Client\Request;
+use TinyBlocks\Http\Forwarded;
+use TinyBlocks\Http\ForwardedElement;
+use TinyBlocks\Http\ForwardedNode;
+use TinyBlocks\Http\Headers;
+
+/** @var ServerRequestInterface $psrRequest */
+$element = ForwardedElement::of(for: ForwardedNode::of(address: '2001:db8::17')->withPort(port: 47011))
+    ->withBy(node: ForwardedNode::from(value: '_edge'))
+    ->withHost(host: 'api.example.com')
+    ->withProto(proto: 'https');
+
+$forwarded = Forwarded::fromMessage(message: $psrRequest)->and(element: $element);
+
+$response = $http->send(request: Request::get(url: '/v1/charges', headers: Headers::from($forwarded)));
+# appends: for="[2001:db8::17]:47011";by="_edge";host="api.example.com";proto="https"
+```
+
+`ForwardedNode::of(...)` takes an IP address without brackets, `withPort(...)` adds a port, and
+`ForwardedNode::from(...)` takes a node as the header writes it. Every value is written quoted, a form RFC 7239 allows
+for all of them. To drop what the client sent instead of appending to it, start from
+`Forwarded::of(element: $element)`.
+
 #### Error handling
 
 Every failure raises an `HttpException`. `TransportFailure` (which extends `HttpException`) carries `url()`,
@@ -765,15 +935,19 @@ try {
 | `HttpNetworkFailed`           | PSR-18 `NetworkExceptionInterface` - DNS, timeout, connection refused.                |
 | `HttpRequestInvalid`          | PSR-18 `RequestExceptionInterface` - request malformed before transport.              |
 | `MalformedPath`               | Path attempts to escape the base URL (scheme, protocol-relative, control characters). |
+| `BaseUrlIsInvalid`            | A base URL that is not empty, `http://` or `https://`.                                |
+| `BaseUrlIsNotHttps`           | Only https is accepted and the base URL is `http://` or empty.                        |
 | `NoMoreResponses`             | `InMemoryTransport` exhausted (programmer error).                                     |
 | `HttpConfigurationInvalid`    | Builder called without required dependencies.                                         |
 | `ClientNotConfigured`         | `RetryingClientBuilder::build()` called without a PSR-18 client.                      |
 | `SynthesizedResponseHasNoRaw` | `raw()` on a response made by `Response::with(...)` or `Response::withContent(...)`.  |
 | `HttpResponseUnsuccessful`    | `Response::orFail()` called on a non-2xx response.                                    |
+| `ResponseInterrupted`         | Response cut after the headers. `Http::send(...)` raises it as `HttpNetworkFailed`.   |
 | `ResponseBodyTooLarge`        | A response body read whole exceeds the byte ceiling.                                  |
 | `StatusCodeIsUnnamed`         | `code()` called for a status the `Code` enum does not name. Use `statusCode()`.       |
 | `RedirectLimitExceeded`       | A response still redirects after the hops a `RedirectPolicy` allows.                  |
 | `RedirectTargetRefused`       | A redirect points at a target that is not an absolute URL over an allowed scheme.     |
+| `ForwardedIsInvalid`          | A `Forwarded` header, or a part of one, that does not follow RFC 7239.                |
 | `RetryAfterMaximumIsNegative` | `RetryAfter::upTo(...)` called with a negative maximum.                               |
 | `ResponseStreamIsConsumed`    | `stream()` called on a streamed response after `content()` or `body()` read it whole. |
 | `ResponseStreamIsClosed`      | A streamed body not read whole, read after `close()` or a failed first read.          |
@@ -781,9 +955,9 @@ try {
 
 #### Retrying failed requests
 
-`RetryingClient` is a PSR-18 decorator that retries transient failures. A network failure or a server error (HTTP 5xx)
-is retried until the attempt ceiling is reached, sleeping the configured [backoff](#backoff-policies) delay between
-attempts. A client error (HTTP 4xx) is returned as is, without a retry, except a 429 when a
+`RetryingClient` is a PSR-18 decorator that retries transient failures. A network failure, a server error (HTTP 5xx) or a
+408 Request Timeout is retried until the attempt ceiling is reached, sleeping the configured [backoff](#backoff-policies)
+delay between attempts. Any other client error (HTTP 4xx) is returned as is, without a retry, except a 429 when a
 [`RetryAfter`](#honoring-retry-after) policy is set. Any other failure raised by the
 decorated client propagates immediately. When the attempts are exhausted, the last response is returned or the last
 exception is rethrown. The `maxAttempts` ceiling counts the first attempt, so `maxAttempts: 2` means one retry. No
@@ -870,6 +1044,33 @@ $http = Http::with(
     transport: NetworkTransport::with(client: $client, factory: new HttpFactory())
 );
 ```
+
+#### Retrying interrupted responses
+
+A connection can drop or time out after the response headers arrived, while the body is still on its way. Guzzle 8 raises
+a request failure in that case, not a network one, so `RetryingClient` alone gives up. Decorate the Guzzle client with
+`InterruptionDetectingClient`, which raises the network failure `ResponseInterrupted` instead, and the attempt is
+retried:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use GuzzleHttp\Client;
+use TinyBlocks\Http\Client\Resilience\InterruptionDetectingClient;
+use TinyBlocks\Http\Client\Resilience\RetryingClient;
+
+$client = RetryingClient::create()
+    ->withClient(client: InterruptionDetectingClient::from(client: new Client(config: ['timeout' => 10])))
+    ->build();
+```
+
+An interrupted response with a status that is not retried, such as a 404 or a 429, keeps the original failure. A body
+Guzzle streams (its `stream` option) is read after the request returns, so an interruption there is not detected.
+
+The headers had arrived, so the server may have processed the request. Use it only when repeating the request is safe,
+which for a `POST` usually means an idempotency key.
 
 #### Backoff policies
 

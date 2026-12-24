@@ -159,6 +159,18 @@ final class ResponseContentTest extends TestCase
         self::assertSame(self::CSV, $content);
     }
 
+    public function testCloseWhenBodyIsAnArrayThenItStaysReadable(): void
+    {
+        /** @Given a synthesized response with an array body */
+        $response = Response::with(code: Code::OK, body: ['id' => 1]);
+
+        /** @When closing it */
+        $response->close();
+
+        /** @Then the content is still readable */
+        self::assertSame('{"id":1}', $response->content());
+    }
+
     public function testWithContentWhenJsonGivenThenBodyIsDecoded(): void
     {
         /** @Given a synthesized response carrying a JSON payload */
