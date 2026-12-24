@@ -135,6 +135,28 @@ final class RetryAfterTest extends TestCase
         self::assertSame([$expectedSleep], $this->sleeper->sleeps());
     }
 
+    public function testSendRequestWhenNoClockIsGivenThenComparesWithTheSystemClock(): void
+    {
+        /** @Given a client honoring Retry-After on the system clock */
+        $client = RetryingClient::create()
+            ->withClient(client: $this->network)
+            ->withSleeper(sleeper: $this->sleeper)
+            ->withRetryAfter(retryAfter: RetryAfter::upTo(seconds: 3))
+            ->build();
+
+        /** @And a network announcing a date already past and then succeeding */
+        $this->network->answers(
+            $this->factory->createResponse(503)->withHeader('Retry-After', 'Thu, 01 Jan 2026 00:00:00 GMT'),
+            $this->factory->createResponse()
+        );
+
+        /** @When a request is sent */
+        $client->sendRequest($this->factory->createRequest('GET', self::URL));
+
+        /** @Then the retry did not wait */
+        self::assertSame([0], $this->sleeper->sleeps());
+    }
+
     public function testSendRequestWhenNoRetryAfterPolicyGivenThenTheHeaderIsIgnored(): void
     {
         /** @Given a client without a Retry-After policy */

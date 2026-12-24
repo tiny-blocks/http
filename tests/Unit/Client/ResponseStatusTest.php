@@ -7,6 +7,7 @@ namespace Test\TinyBlocks\Http\Unit\Client;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use TinyBlocks\Http\Body;
 use TinyBlocks\Http\Client\Response;
 use TinyBlocks\Http\Code;
 use TinyBlocks\Http\Exceptions\HttpResponseUnsuccessful;
@@ -65,6 +66,19 @@ final class ResponseStatusTest extends TestCase
             /** @And the exception carries the named code */
             self::assertSame(Code::NOT_FOUND, $exception->code());
         }
+    }
+
+    public function testUnsuccessfulWhenCreatedFromACodeThenCarriesItsStatus(): void
+    {
+        /** @Given the body of an unsuccessful response */
+        $body = Body::fromArray(data: ['error' => 'missing']);
+
+        /** @When a transport of the consumer describes the failure from a named code */
+        $failure = HttpResponseUnsuccessful::from(code: Code::NOT_FOUND, body: $body);
+
+        /** @Then it carries the status and the body */
+        self::assertSame(404, $failure->statusCode());
+        self::assertSame($body, $failure->body());
     }
 
     #[DataProvider('statusRanges')]

@@ -6,6 +6,7 @@ namespace TinyBlocks\Http;
 
 use TinyBlocks\Http\Client\Transport;
 use TinyBlocks\Http\Exceptions\BaseUrlIsInvalid;
+use TinyBlocks\Http\Exceptions\BaseUrlIsNotHttps;
 use TinyBlocks\Http\Exceptions\HttpConfigurationInvalid;
 use TinyBlocks\Http\Internal\Client\BaseUrl;
 
@@ -17,11 +18,14 @@ use TinyBlocks\Http\Internal\Client\BaseUrl;
  */
 final readonly class HttpBuilder
 {
+    private BaseUrlSchemes $baseUrlSchemes;
+
     public function __construct(
         private ?string $baseUrl,
         private ?Transport $transport,
         private ?Headers $defaultHeaders
     ) {
+        $this->baseUrlSchemes = BaseUrlSchemes::HTTP_AND_HTTPS;
     }
 
     /**
@@ -31,6 +35,8 @@ final readonly class HttpBuilder
      * and withTransport() before this call.
      *
      * @return Http A configured Http facade.
+     * @throws BaseUrlIsInvalid If the base URL given to the constructor is not empty, http://, or https://.
+     * @throws BaseUrlIsNotHttps If only https is accepted and the base URL is empty or not https.
      * @throws HttpConfigurationInvalid When the base URL or the transport is missing.
      */
     public function build(): Http
@@ -43,8 +49,10 @@ final readonly class HttpBuilder
             throw HttpConfigurationInvalid::missingBaseUrl();
         }
 
+        $baseUrl = BaseUrl::from(value: $this->baseUrl)->restrictedTo(schemes: $this->baseUrlSchemes);
+
         return Http::with(
-            baseUrl: $this->baseUrl,
+            baseUrl: $baseUrl->toString(),
             transport: $this->transport,
             defaultHeaders: ($this->defaultHeaders ?? Headers::empty())
         );
@@ -61,11 +69,8 @@ final readonly class HttpBuilder
     public function withBaseUrl(string $url): HttpBuilder
     {
         $baseUrl = BaseUrl::from(value: $url);
-        return new HttpBuilder(
-            baseUrl: $baseUrl->toString(),
-            transport: $this->transport,
-            defaultHeaders: $this->defaultHeaders
-        );
+
+        return clone($this, ['baseUrl' => $baseUrl->toString()]);
     }
 
     /**
@@ -76,7 +81,26 @@ final readonly class HttpBuilder
      */
     public function withTransport(Transport $transport): HttpBuilder
     {
-        return new HttpBuilder(baseUrl: $this->baseUrl, transport: $transport, defaultHeaders: $this->defaultHeaders);
+        return clone($this, ['transport' => $transport]);
+    }
+
+    /**
+     * Returns a new builder accepting only the given schemes in the base URL.
+     *
+     * <p>The base URL is checked by build(), whatever the order of the calls. A builder accepts http, https and the
+     * empty base URL unless told otherwise. Give another case for a local environment to keep the same chain of
+     * calls.</p>
+     *
+     * <p>A request cannot go around the base URL: one whose URL carries a scheme, <code>https</code> included, or a
+     * host raises MalformedPath. Redirects are followed by the PSR-18 client, so restrict them with
+     * <code>RedirectPolicy::httpsOnly()</code>.</p>
+     *
+     * @param BaseUrlSchemes $schemes The schemes accepted in the base URL.
+     * @return HttpBuilder A new builder instance.
+     */
+    public function withBaseUrlSchemes(BaseUrlSchemes $schemes): HttpBuilder
+    {
+        return clone($this, ['baseUrlSchemes' => $schemes]);
     }
 
     /**
@@ -90,6 +114,6 @@ final readonly class HttpBuilder
      */
     public function withDefaultHeaders(Headers $headers): HttpBuilder
     {
-        return new HttpBuilder(baseUrl: $this->baseUrl, transport: $this->transport, defaultHeaders: $headers);
+        return clone($this, ['defaultHeaders' => $headers]);
     }
 }

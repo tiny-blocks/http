@@ -4,25 +4,34 @@ declare(strict_types=1);
 
 namespace Test\TinyBlocks\Http\Unit\Client\Transports;
 
+use GuzzleHttp\Exception\ResponseTransferException;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\RequestInterface;
 use Test\TinyBlocks\Http\Unit\CapturingClient;
 use Test\TinyBlocks\Http\Unit\ChunkedStream;
 use Test\TinyBlocks\Http\Unit\DrainedStream;
 use Test\TinyBlocks\Http\Unit\PsrClientException;
 use Test\TinyBlocks\Http\Unit\PsrNetworkException;
 use Test\TinyBlocks\Http\Unit\PsrRequestException;
+use Test\TinyBlocks\Http\Unit\RecordingSleeper;
 use Test\TinyBlocks\Http\Unit\RepeatedLinesStream;
 use Test\TinyBlocks\Http\Unit\ScriptedClient;
 use Test\TinyBlocks\Http\Unit\ThrowingClient;
+use TinyBlocks\Collection\Collection;
+use TinyBlocks\Http\Client\RedirectPolicy;
 use TinyBlocks\Http\Client\Request;
+use TinyBlocks\Http\Client\Resilience\InterruptionDetectingClient;
+use TinyBlocks\Http\Client\Resilience\RetryingClient;
 use TinyBlocks\Http\Client\Transports\NetworkTransport;
 use TinyBlocks\Http\Code;
+use TinyBlocks\Http\ContentType;
 use TinyBlocks\Http\Exceptions\HttpNetworkFailed;
 use TinyBlocks\Http\Exceptions\HttpRequestFailed;
 use TinyBlocks\Http\Exceptions\HttpRequestInvalid;
 use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
 use TinyBlocks\Http\Headers;
+use TinyBlocks\Http\Http;
 
 final class NetworkTransportTest extends TestCase
 {
@@ -128,6 +137,41 @@ final class NetworkTransportTest extends TestCase
         self::assertSame('abc-123', $client->captured->getHeaderLine('X-Correlation-ID'));
     }
 
+    public function testSendWhenRedirectedAndRetriedThenResendsTheSameForm(): void
+    {
+        /** @Given a network failing once, then redirecting, then answering */
+        $network = new ScriptedClient();
+
+        /** @And the answers it gives */
+        $network->answers(
+            $this->factory->createResponse(503),
+            $this->factory->createResponse(307)->withHeader('Location', '/v2/token'),
+            $this->factory->createResponse(200)
+        );
+
+        /** @And a client following redirects and retrying over it */
+        $client = RetryingClient::create()
+            ->withClient(client: RedirectPolicy::upTo(maxHops: 1)->applyTo(client: $network, factory: $this->factory))
+            ->withSleeper(sleeper: new RecordingSleeper())
+            ->build();
+
+        /** @When sending a request with a form */
+        NetworkTransport::with(client: $client, factory: $this->factory)->send(
+            request: Request::post(url: 'https://auth.example.com/v1/token')->withFormBody(fields: ['scope' => 'read'])
+        );
+
+        /** @Then every request carried the form and its Content-Type */
+        self::assertSame(
+            array_fill(0, 3, ['scope=read', 'application/x-www-form-urlencoded']),
+            Collection::createFrom(elements: $network->requests())
+                ->map(transformations: static fn(RequestInterface $request): array => [
+                    (string)$request->getBody(),
+                    $request->getHeaderLine('Content-Type')
+                ])
+                ->toArray()
+        );
+    }
+
     public function testSendWhenBodyGivenThenForwardsJsonAndContentTypeHeader(): void
     {
         /** @Given a capturing client */
@@ -146,6 +190,63 @@ final class NetworkTransportTest extends TestCase
         self::assertNotNull($client->captured);
         self::assertSame('{"name":"Hydra"}', (string)$client->captured->getBody());
         self::assertSame('application/json', $client->captured->getHeaderLine('Content-Type'));
+    }
+
+    public function testSendWhenFormContentTypeSetByHandThenStillForwardsJson(): void
+    {
+        /** @Given a capturing client */
+        $client = CapturingClient::returningStatus(statusCode: 200);
+
+        /** @And an Http over it */
+        $http = Http::with(
+            baseUrl: 'https://auth.example.com',
+            transport: NetworkTransport::with(client: $client, factory: $this->factory)
+        );
+
+        /** @When sending an array body with a form Content-Type set by hand */
+        $http->send(
+            request: Request::post(
+                url: '/oauth/token',
+                body: ['scope' => 'read'],
+                headers: Headers::from(ContentType::applicationFormUrlencoded())
+            )
+        );
+
+        /** @Then the PSR-7 request carries JSON */
+        self::assertNotNull($client->captured);
+        self::assertSame('{"scope":"read"}', (string)$client->captured->getBody());
+
+        /** @And the header set by hand */
+        self::assertSame(['application/x-www-form-urlencoded'], $client->captured->getHeader('Content-Type'));
+    }
+
+    public function testSendWhenFormGivenThenForwardsTheFormAndItsContentType(): void
+    {
+        /** @Given a capturing client */
+        $client = CapturingClient::returningStatus(statusCode: 200);
+
+        /** @And an Http over it whose default headers name another Content-Type */
+        $http = Http::with(
+            baseUrl: 'https://auth.example.com',
+            transport: NetworkTransport::with(client: $client, factory: $this->factory),
+            defaultHeaders: Headers::from(ContentType::applicationJson())
+        );
+
+        /** @When sending a request with a form */
+        $http->send(
+            request: Request::post(url: '/oauth/token')
+                ->withFormBody(fields: ['grant_type' => 'client_credentials', 'scope' => 'read write'])
+        );
+
+        /** @Then the PSR-7 request carries the form */
+        self::assertNotNull($client->captured);
+        self::assertSame('grant_type=client_credentials&scope=read+write', (string)$client->captured->getBody());
+
+        /** @And the Content-Type describing it, once */
+        self::assertSame(['application/x-www-form-urlencoded'], $client->captured->getHeader('Content-Type'));
+
+        /** @And JSON is still what it accepts */
+        self::assertSame('application/json', $client->captured->getHeaderLine('Accept'));
     }
 
     public function testSendWhenStreamingWithCeilingThenAppliesItToTheContent(): void
@@ -184,6 +285,33 @@ final class NetworkTransportTest extends TestCase
         /** @Then the PSR-7 request body carries the JSON-escaped replacement character */
         self::assertNotNull($client->captured);
         self::assertStringContainsString('\ufffd', (string)$client->captured->getBody());
+    }
+
+    public function testSendWhenResponseIsInterruptedThenThrowsHttpNetworkFailed(): void
+    {
+        /** @Given a network that breaks after the headers arrived */
+        $network = new ScriptedClient();
+
+        /** @And the failure it raises */
+        $network->answers(
+            new ResponseTransferException(
+                'connection reset',
+                $this->factory->createRequest('GET', 'https://api.example.com/dragons'),
+                $this->factory->createResponse()
+            )
+        );
+
+        /** @And a transport over a client detecting the interruption */
+        $transport = NetworkTransport::with(
+            client: InterruptionDetectingClient::from(client: $network),
+            factory: $this->factory
+        );
+
+        /** @Then a network failure is raised */
+        $this->expectException(HttpNetworkFailed::class);
+
+        /** @When a request is sent */
+        $transport->send(request: Request::get(url: 'https://api.example.com/dragons'));
     }
 
     public function testSendWhenSuccessfulPsrResponseGivenThenWrapsInClientResponse(): void

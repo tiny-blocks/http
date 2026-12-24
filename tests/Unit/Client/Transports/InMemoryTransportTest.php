@@ -10,6 +10,7 @@ use TinyBlocks\Http\Client\Response;
 use TinyBlocks\Http\Client\Transports\InMemoryTransport;
 use TinyBlocks\Http\Code;
 use TinyBlocks\Http\Exceptions\NoMoreResponses;
+use TinyBlocks\Http\Http;
 
 final class InMemoryTransportTest extends TestCase
 {
@@ -29,6 +30,27 @@ final class InMemoryTransportTest extends TestCase
 
         /** @When sending a second request */
         $transport->send(request: $request);
+    }
+
+    public function testLastReceivedRequestWhenFormSentThenExposesTheForm(): void
+    {
+        /** @Given a transport seeded with one response */
+        $transport = InMemoryTransport::with(responses: [Response::with(code: Code::OK)]);
+
+        /** @And an Http over it */
+        $http = Http::with(baseUrl: 'https://auth.example.com', transport: $transport);
+
+        /** @When a request with a form is sent */
+        $http->send(request: Request::post(url: '/oauth/token')->withFormBody(fields: ['scope' => 'read write']));
+
+        /** @Then the recorded request exposes the body as it is sent */
+        self::assertSame('scope=read+write', $transport->lastReceivedRequest()?->encodedBody());
+
+        /** @And the Content-Type describing it */
+        self::assertSame(
+            'application/x-www-form-urlencoded',
+            $transport->lastReceivedRequest()->headers()->get(name: 'Content-Type')
+        );
     }
 
     public function testSendWhenMultipleRequestsSentThenRecordsThemInOrder(): void

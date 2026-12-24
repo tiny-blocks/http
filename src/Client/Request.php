@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Client;
 
+use JsonException;
+use TinyBlocks\Http\ContentType;
 use TinyBlocks\Http\Headers;
+use TinyBlocks\Http\Internal\Client\BodyEncoding;
 use TinyBlocks\Http\Method;
 
 /**
@@ -19,6 +22,7 @@ final readonly class Request
         private ?array $body,
         private Method $method,
         private Headers $headers,
+        private BodyEncoding $bodyEncoding,
         private ?array $queryParameters
     ) {
     }
@@ -48,6 +52,7 @@ final readonly class Request
             body: $body,
             method: $method,
             headers: ($headers ?? Headers::empty()),
+            bodyEncoding: BodyEncoding::JSON,
             queryParameters: $queryParameters
         );
     }
@@ -67,6 +72,7 @@ final readonly class Request
             body: null,
             method: Method::GET,
             headers: ($headers ?? Headers::empty()),
+            bodyEncoding: BodyEncoding::JSON,
             queryParameters: $queryParameters
         );
     }
@@ -91,6 +97,7 @@ final readonly class Request
             body: $body,
             method: Method::PUT,
             headers: ($headers ?? Headers::empty()),
+            bodyEncoding: BodyEncoding::JSON,
             queryParameters: $queryParameters
         );
     }
@@ -110,6 +117,7 @@ final readonly class Request
             body: null,
             method: Method::HEAD,
             headers: ($headers ?? Headers::empty()),
+            bodyEncoding: BodyEncoding::JSON,
             queryParameters: $queryParameters
         );
     }
@@ -134,6 +142,7 @@ final readonly class Request
             body: $body,
             method: Method::POST,
             headers: ($headers ?? Headers::empty()),
+            bodyEncoding: BodyEncoding::JSON,
             queryParameters: $queryParameters
         );
     }
@@ -158,6 +167,7 @@ final readonly class Request
             body: $body,
             method: Method::PATCH,
             headers: ($headers ?? Headers::empty()),
+            bodyEncoding: BodyEncoding::JSON,
             queryParameters: $queryParameters
         );
     }
@@ -177,6 +187,7 @@ final readonly class Request
             body: null,
             method: Method::DELETE,
             headers: ($headers ?? Headers::empty()),
+            bodyEncoding: BodyEncoding::JSON,
             queryParameters: $queryParameters
         );
     }
@@ -234,6 +245,7 @@ final readonly class Request
             body: $this->body,
             method: $this->method,
             headers: $this->headers,
+            bodyEncoding: $this->bodyEncoding,
             queryParameters: $this->queryParameters
         );
     }
@@ -255,6 +267,54 @@ final readonly class Request
             body: $this->body,
             method: $this->method,
             headers: $this->headers->with(name: $name, value: $value),
+            bodyEncoding: $this->bodyEncoding,
+            queryParameters: $this->queryParameters
+        );
+    }
+
+    /**
+     * Returns the body encoded as it is sent on the wire.
+     *
+     * <p>The body is JSON unless the request was given a form through {@see Request::withFormBody()}, whatever
+     * the <code>Content-Type</code> header says. A custom Transport sends these bytes instead of encoding
+     * <code>body()</code> again, and a test asserts on them.</p>
+     *
+     * @return string|null The encoded body, or null when absent.
+     * @throws JsonException If a JSON body carries a value JSON cannot represent, such as INF or NAN.
+     */
+    public function encodedBody(): ?string
+    {
+        return is_null($this->body) ? null : $this->bodyEncoding->encode(body: $this->body);
+    }
+
+    /**
+     * Returns a copy of the Request with the body replaced by a form, sent as application/x-www-form-urlencoded.
+     *
+     * <p>The <code>Content-Type</code> header is set to <code>application/x-www-form-urlencoded</code> unless the
+     * request already carries one, which is kept as is. It wins over the default headers of the client.</p>
+     *
+     * <p>Fields are encoded as follows:</p>
+     * <ul>
+     *     <li><code>true</code> is sent as <code>1</code> and <code>false</code> as <code>0</code>.</li>
+     *     <li>A field holding null or an empty array is omitted, at any depth.</li>
+     *     <li>Nested arrays use brackets, with the index written for a list: <code>tags[0]=a&tags[1]=b</code>.
+     *     Brackets are percent-encoded.</li>
+     *     <li>A space is sent as <code>+</code>.</li>
+     * </ul>
+     *
+     * <p>A server that expects another form, such as the word <code>true</code>, is given it as a string.</p>
+     *
+     * @param array<string, mixed> $fields The form fields, by name.
+     * @return Request A new instance carrying the form.
+     */
+    public function withFormBody(array $fields): Request
+    {
+        return new Request(
+            url: $this->url,
+            body: $fields,
+            method: $this->method,
+            headers: $this->headers->mergedWith(other: Headers::from(ContentType::applicationFormUrlencoded())),
+            bodyEncoding: BodyEncoding::FORM,
             queryParameters: $this->queryParameters
         );
     }
@@ -285,6 +345,7 @@ final readonly class Request
             body: $this->body,
             method: $this->method,
             headers: $this->headers->mergedWith(other: $defaults),
+            bodyEncoding: $this->bodyEncoding,
             queryParameters: $this->queryParameters
         );
     }
@@ -303,6 +364,7 @@ final readonly class Request
             body: $this->body,
             method: $this->method,
             headers: $this->headers,
+            bodyEncoding: $this->bodyEncoding,
             queryParameters: $queryParameters
         );
     }
