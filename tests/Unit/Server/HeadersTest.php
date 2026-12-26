@@ -479,7 +479,8 @@ final class HeadersTest extends TestCase
             ResponseCacheDirectives::noTransform(),
             ResponseCacheDirectives::staleIfError(),
             ResponseCacheDirectives::mustRevalidate(),
-            ResponseCacheDirectives::proxyRevalidate()
+            ResponseCacheDirectives::proxyRevalidate(),
+            ResponseCacheDirectives::staleIfErrorFor(seconds: 1200)
         );
 
         /** @When we create an HTTP response with no content, using the Cache-Control header */
@@ -490,7 +491,7 @@ final class HeadersTest extends TestCase
 
         /** @And the Cache-Control header lists every directive */
         $expected = 'max-age=10000, no-cache, no-store, no-transform, stale-if-error, '
-            . 'must-revalidate, proxy-revalidate';
+            . 'must-revalidate, proxy-revalidate, stale-if-error=1200';
 
         self::assertSame($expected, $actual->getHeaderLine('Cache-Control'));
         self::assertSame([$expected], $actual->getHeader('Cache-Control'));

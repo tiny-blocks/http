@@ -36,6 +36,18 @@ final class MaxAgeTest extends TestCase
         self::assertSame($expected, $directive->toString());
     }
 
+    public function testStaleIfErrorForWhenSecondsGivenThenEmitsThemAsIs(): void
+    {
+        /** @Given a period that no case names */
+        $seconds = 90;
+
+        /** @When building the stale-if-error directive from it */
+        $directive = ResponseCacheDirectives::staleIfErrorFor(seconds: $seconds);
+
+        /** @Then the directive carries those seconds */
+        self::assertSame('stale-if-error=90', $directive->toString());
+    }
+
     #[DataProvider('cookieLifetimes')]
     public function testWithMaxAgeWhenNamedLifetimeGivenThenEmitsItsSeconds(MaxAge $maxAge, string $expected): void
     {
@@ -47,6 +59,28 @@ final class MaxAgeTest extends TestCase
 
         /** @Then the cookie carries the seconds of that lifetime */
         self::assertSame(['Set-Cookie' => [$expected]], $updated->toArray());
+    }
+
+    #[DataProvider('stalePeriods')]
+    public function testStaleIfErrorForWhenNamedLifetimeGivenThenEmitsItsSeconds(
+        MaxAge $seconds,
+        string $expected
+    ): void {
+        /** @Given a named lifetime bound by the data provider */
+
+        /** @When building the stale-if-error directive from it */
+        $directive = ResponseCacheDirectives::staleIfErrorFor(seconds: $seconds);
+
+        /** @Then the directive carries the seconds of that lifetime */
+        self::assertSame($expected, $directive->toString());
+    }
+
+    public static function stalePeriods(): array
+    {
+        return [
+            'One minute' => ['seconds' => MaxAge::ONE_MINUTE, 'expected' => 'stale-if-error=60'],
+            'One day'    => ['seconds' => MaxAge::ONE_DAY, 'expected' => 'stale-if-error=86400']
+        ];
     }
 
     public static function cookieLifetimes(): array

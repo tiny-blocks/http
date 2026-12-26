@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace TinyBlocks\Http;
 
 /**
- * Common max-age lifetimes, in seconds, for the Cache-Control max-age directive and the Max-Age cookie attribute.
+ * Common lifetimes, in seconds, for the Cache-Control max-age and stale-if-error directives and the Max-Age cookie
+ * attribute.
  *
  * <p>Wherever a lifetime is accepted, a plain number of seconds is accepted as well, so any other value
  * remains possible.</p>
  *
  * @see https://www.rfc-editor.org/rfc/rfc9111#section-5.2.2.1
  * @see https://www.rfc-editor.org/rfc/rfc6265#section-4.1.2.2
+ * @see https://www.rfc-editor.org/rfc/rfc5861#section-4
  */
 enum MaxAge: int
 {
