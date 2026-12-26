@@ -103,6 +103,18 @@ final class CookieTest extends TestCase
         $cookie->withDomain(domain: $domain);
     }
 
+    public function testPartitionedWhenInvokedThenLeavesBaseUntouched(): void
+    {
+        /** @Given a cookie without the Secure flag */
+        $base = Cookie::create(name: 'session', value: 'abc');
+
+        /** @When the cookie is partitioned */
+        $base->partitioned();
+
+        /** @Then the original cookie carries neither Secure nor Partitioned */
+        self::assertSame(['Set-Cookie' => ['session=abc']], $base->toArray());
+    }
+
     public function testWithValueWhenForbiddenCharacterGivenThenThrows(): void
     {
         /** @Given a valid cookie */
@@ -149,6 +161,18 @@ final class CookieTest extends TestCase
         Cookie::create(name: 'session', value: 'abc;def');
     }
 
+    public function testPartitionedWhenInvokedThenAutomaticallyEnablesSecure(): void
+    {
+        /** @Given a cookie without the Secure flag */
+        $cookie = Cookie::create(name: 'session', value: 'abc');
+
+        /** @When the cookie is partitioned */
+        $updated = $cookie->partitioned();
+
+        /** @Then both Secure and Partitioned are present */
+        self::assertSame(['Set-Cookie' => ['session=abc; Secure; Partitioned']], $updated->toArray());
+    }
+
     public function testCreateWhenNameAndValueGivenThenSerializesNameValuePair(): void
     {
         /** @Given a cookie name and value */
@@ -188,6 +212,17 @@ final class CookieTest extends TestCase
 
         /** @Then both Secure and SameSite=None are present */
         self::assertSame(['Set-Cookie' => ['session=abc; Secure; SameSite=None']], $updated->toArray());
+    }
+
+    #[DataProvider('partitionedCookieProvider')]
+    public function testPartitionedWhenCombinedInAnyOrderThenSecureIsEmittedOnce(Cookie $cookie, string $expected): void
+    {
+        /** @Given a partitioned cookie combined with another attribute, before or after it */
+        /** @When the header is serialized */
+        $actual = $cookie->toArray();
+
+        /** @Then Secure appears exactly once, in the same position */
+        self::assertSame(['Set-Cookie' => [$expected]], $actual);
     }
 
     public function testWithValueWhenInvokedThenReturnsNewInstanceWithReplacedValue(): void
@@ -321,6 +356,42 @@ final class CookieTest extends TestCase
             'Domain with double quote' => ['"example.com"'],
             'Domain with backslash'    => ['example\\com'],
             'Domain with control char' => ["example\x00.com"]
+        ];
+    }
+
+    public static function partitionedCookieProvider(): array
+    {
+        $cookie = Cookie::create(name: 'session', value: 'abc');
+
+        return [
+            'Secure before'        => [
+                $cookie->secure()->partitioned(),
+                'session=abc; Secure; Partitioned'
+            ],
+            'Secure after'         => [
+                $cookie->partitioned()->secure(),
+                'session=abc; Secure; Partitioned'
+            ],
+            'SameSite=Lax before'  => [
+                $cookie->withSameSite(sameSite: SameSite::LAX)->partitioned(),
+                'session=abc; Secure; SameSite=Lax; Partitioned'
+            ],
+            'SameSite=Lax after'   => [
+                $cookie->partitioned()->withSameSite(sameSite: SameSite::LAX),
+                'session=abc; Secure; SameSite=Lax; Partitioned'
+            ],
+            'SameSite=None before' => [
+                $cookie->withSameSite(sameSite: SameSite::NONE)->partitioned(),
+                'session=abc; Secure; SameSite=None; Partitioned'
+            ],
+            'SameSite=None after'  => [
+                $cookie->partitioned()->withSameSite(sameSite: SameSite::NONE),
+                'session=abc; Secure; SameSite=None; Partitioned'
+            ],
+            'Expired cookie'       => [
+                Cookie::expire(name: 'session')->partitioned(),
+                'session=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; Partitioned'
+            ]
         ];
     }
 }

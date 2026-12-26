@@ -22,10 +22,10 @@ use TinyBlocks\Http\Internal\Server\Exceptions\CookieValueIsInvalid;
  * HTTP Set-Cookie header value carrying a name, value, and optional attributes.
  *
  * Instances are immutable; each mutating operation returns a new Cookie with the replaced
- * attribute. Invariants are enforced by construction: <code>withSameSite(SameSite::NONE)</code>
- * automatically enables Secure. Max-Age and Expires are mutually exclusive (last-write-wins),
- * with the deliberate exception of <code>expire()</code>, which emits both for legacy
- * user-agent compatibility.
+ * attribute. Invariants are enforced by construction: <code>partitioned()</code> and
+ * <code>withSameSite(SameSite::NONE)</code> automatically enable Secure. Max-Age and Expires are
+ * mutually exclusive (last-write-wins), with the deliberate exception of <code>expire()</code>,
+ * which emits both for legacy user-agent compatibility.
  *
  * @see https://developer.mozilla.org/en-US/docs/Web/HTTP/Cookies
  */
@@ -192,11 +192,15 @@ final readonly class Cookie implements Headerable
     /**
      * Returns a copy of the Cookie with the <code>Partitioned</code> attribute enabled.
      *
-     * @return Cookie A new instance carrying the <code>Partitioned</code> attribute.
+     * The returned Cookie also has Secure set automatically. Browsers reject Partitioned
+     * cookies that lack the Secure flag.
+     *
+     * @return Cookie A new instance carrying the <code>Partitioned</code> and <code>Secure</code> attributes.
+     * @see https://developer.mozilla.org/en-US/docs/Web/Privacy/Guides/Third-party_cookies/Partitioned_cookies
      */
     public function partitioned(): Cookie
     {
-        return clone($this, ['partitioned' => true]);
+        return clone($this, ['secure' => true, 'partitioned' => true]);
     }
 
     /**
