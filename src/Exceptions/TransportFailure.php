@@ -21,6 +21,8 @@ interface TransportFailure extends HttpException
     /**
      * Returns the URL the failed request targeted.
      *
+     * <p>The complete URL, with any user info and query it carries. The message of the exception leaves both out.</p>
+     *
      * @return string The fully composed URL associated with the failure.
      */
     public function url(): string;
@@ -34,6 +36,9 @@ interface TransportFailure extends HttpException
 
     /**
      * Returns the transport-level reason for the failure.
+     *
+     * <p>The text of the client, without the user info and the query of the URLs in it. The original text stays on
+     * the previous exception.</p>
      *
      * @return string The reason text associated with the failure.
      */

@@ -8,6 +8,7 @@ use Psr\Http\Client\ClientInterface;
 use Random\Randomizer;
 use TinyBlocks\Http\Exceptions\ClientNotConfigured;
 use TinyBlocks\Http\Internal\Client\Resilience\IgnoringRetryListener;
+use TinyBlocks\Http\Internal\Client\Resilience\RetryScope;
 use TinyBlocks\Time\MonotonicClock;
 use TinyBlocks\Time\SystemMonotonicClock;
 
@@ -19,10 +20,14 @@ use TinyBlocks\Time\SystemMonotonicClock;
  * the system sleeper, and a listener that ignores failures. The attempt ceiling defaults
  * to three. The <code>Retry-After</code> header is ignored unless a {@see RetryAfter} policy
  * is given.</p>
+ *
+ * <p><strong>Every method is retried by default, POST and PATCH included.</strong> Ask for
+ * {@see RetryingClientBuilder::withIdempotentRequestsOnly()} when a request applied twice does harm.</p>
  */
 final class RetryingClientBuilder
 {
     private ?MonotonicClock $clock = null;
+    private RetryScope $scope = RetryScope::ALL_REQUESTS;
     private ?ClientInterface $client = null;
     private ?Backoff $backoff = null;
     private ?Sleeper $sleeper = null;
@@ -45,7 +50,7 @@ final class RetryingClientBuilder
             throw ClientNotConfigured::create();
         }
 
-        return new RetryingClient(
+        $retrying = new RetryingClient(
             clock: ($this->clock ?? new SystemMonotonicClock()),
             client: $this->client,
             backoff: ($this->backoff ?? ExponentialBackoff::with(randomizer: new Randomizer())),
@@ -54,6 +59,8 @@ final class RetryingClientBuilder
             maxAttempts: $this->maxAttempts,
             retryAfter: $this->retryAfter
         );
+
+        return $this->scope === RetryScope::ALL_REQUESTS ? $retrying : $retrying->withIdempotentRequestsOnly();
     }
 
     /**
@@ -143,6 +150,21 @@ final class RetryingClientBuilder
     public function withMaxAttempts(int $maxAttempts): RetryingClientBuilder
     {
         $this->maxAttempts = $maxAttempts;
+        return $this;
+    }
+
+    /**
+     * Keeps the retries to the requests that are safe to repeat and returns the builder.
+     *
+     * <p>They are the ones whose method is idempotent (GET, HEAD, PUT, DELETE, OPTIONS and TRACE) and the ones
+     * carrying an <code>Idempotency-Key</code> header. Any other request, such as a POST without the header, is
+     * sent once.</p>
+     *
+     * @return RetryingClientBuilder The builder instance for fluent configuration.
+     */
+    public function withIdempotentRequestsOnly(): RetryingClientBuilder
+    {
+        $this->scope = RetryScope::IDEMPOTENT_REQUESTS;
         return $this;
     }
 }

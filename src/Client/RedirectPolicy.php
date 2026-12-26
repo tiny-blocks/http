@@ -7,8 +7,11 @@ namespace TinyBlocks\Http\Client;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 use Psr\Http\Message\UriFactoryInterface;
+use TinyBlocks\Http\Exceptions\HeaderNameIsInvalid;
+use TinyBlocks\Http\Internal\Client\DroppedHeaders;
 use TinyBlocks\Http\Internal\Client\RedirectedRequest;
 use TinyBlocks\Http\Internal\Client\RedirectingClient;
+use TinyBlocks\Http\Internal\Client\RedirectSchemes;
 
 /**
  * Opt-in policy that follows 301, 302, 303, 307 and 308 redirects up to a number of hops.
@@ -28,6 +31,11 @@ use TinyBlocks\Http\Internal\Client\RedirectingClient;
  * be rewound. The <code>Authorization</code>, <code>Proxy-Authorization</code> and <code>Cookie</code>
  * headers are dropped when the target leaves the origin of the request, whichever layer set them.</p>
  *
+ * <p><strong>Every other header, and the body unless it is a 303, reaches the new origin.</strong> Name a
+ * header that carries a credential of your own, such as <code>X-Api-Key</code>, through
+ * {@see RedirectPolicy::withCredentialHeaders()}. A redirect from https to http is followed unless
+ * {@see RedirectPolicy::withoutDowngrade()} or {@see RedirectPolicy::httpsOnly()} refuses it.</p>
+ *
  * <p>A redirect beyond the last hop allowed raises {@see RedirectLimitExceeded}, and a target that is
  * not an absolute <code>http</code> or <code>https</code> URL, or not <code>https</code> for an
  * https-only policy, raises {@see RedirectTargetRefused}. A redirect without a
@@ -37,8 +45,11 @@ use TinyBlocks\Http\Internal\Client\RedirectingClient;
  */
 final readonly class RedirectPolicy
 {
-    private function __construct(private int $maxHops, private array $schemes)
-    {
+    private function __construct(
+        private int $maxHops,
+        private RedirectSchemes $schemes,
+        private DroppedHeaders $credentials
+    ) {
     }
 
     /**
@@ -50,7 +61,11 @@ final readonly class RedirectPolicy
      */
     public static function upTo(int $maxHops): RedirectPolicy
     {
-        return new RedirectPolicy(maxHops: $maxHops, schemes: ['http', 'https']);
+        return new RedirectPolicy(
+            maxHops: $maxHops,
+            schemes: RedirectSchemes::HTTP_AND_HTTPS,
+            credentials: DroppedHeaders::credentials()
+        );
     }
 
     /**
@@ -68,7 +83,11 @@ final readonly class RedirectPolicy
         return new RedirectingClient(
             client: $client,
             maxHops: $this->maxHops,
-            redirected: RedirectedRequest::using(factory: $factory, schemes: $this->schemes)
+            redirected: RedirectedRequest::using(
+                factory: $factory,
+                schemes: $this->schemes,
+                credentials: $this->credentials
+            )
         );
     }
 
@@ -79,6 +98,33 @@ final readonly class RedirectPolicy
      */
     public function httpsOnly(): RedirectPolicy
     {
-        return new RedirectPolicy(maxHops: $this->maxHops, schemes: ['https']);
+        return clone($this, ['schemes' => RedirectSchemes::HTTPS_ONLY]);
+    }
+
+    /**
+     * Returns a copy of the RedirectPolicy that never goes from https to http.
+     *
+     * <p>A redirect from http may still lead to either scheme. An https-only policy stays https-only.</p>
+     *
+     * @return RedirectPolicy A new instance refusing an http target once the request went over https.
+     */
+    public function withoutDowngrade(): RedirectPolicy
+    {
+        return clone($this, ['schemes' => $this->schemes->withoutDowngrade()]);
+    }
+
+    /**
+     * Returns a copy of the RedirectPolicy that drops more headers when a redirect leaves the origin of the request.
+     *
+     * <p>They are added to <code>Authorization</code>, <code>Cookie</code>, <code>Proxy-Authorization</code> and to
+     * the names given by an earlier call.</p>
+     *
+     * @param string ...$names The names of the headers carrying a credential, matched without regard to case.
+     * @return RedirectPolicy A new instance keeping those headers within the origin of the request.
+     * @throws HeaderNameIsInvalid If a name violates RFC 7230 token rules.
+     */
+    public function withCredentialHeaders(string ...$names): RedirectPolicy
+    {
+        return clone($this, ['credentials' => $this->credentials->with(...$names)]);
     }
 }

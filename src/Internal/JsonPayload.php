@@ -5,28 +5,47 @@ declare(strict_types=1);
 namespace TinyBlocks\Http\Internal;
 
 use JsonException;
+use TinyBlocks\Http\Exceptions\ResponseBodyIsNotJson;
 
 final readonly class JsonPayload
 {
+    private const int FLAGS = (JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
+
     private const int MAX_DEPTH = 64;
 
-    private function __construct(private array $data)
+    private function __construct(private ?array $data, private ?JsonException $failure)
     {
     }
 
     public static function from(string $content): JsonPayload
     {
-        try {
-            $decoded = json_decode($content, true, JsonPayload::MAX_DEPTH, JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
-            return new JsonPayload(data: []);
+        if ($content === '') {
+            return new JsonPayload(data: [], failure: null);
         }
 
-        return new JsonPayload(data: is_array($decoded) ? $decoded : []);
+        try {
+            $decoded = json_decode($content, true, JsonPayload::MAX_DEPTH, JsonPayload::FLAGS);
+        } catch (JsonException $exception) {
+            return new JsonPayload(data: null, failure: $exception);
+        }
+
+        return new JsonPayload(data: is_array($decoded) ? $decoded : null, failure: null);
     }
 
     public function toArray(): array
     {
-        return $this->data;
+        return ($this->data ?? []);
+    }
+
+    public function isDecoded(): bool
+    {
+        return !is_null($this->data);
+    }
+
+    public function ensureDecoded(): void
+    {
+        if (!$this->isDecoded()) {
+            throw ResponseBodyIsNotJson::from(exception: $this->failure);
+        }
     }
 }

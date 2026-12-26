@@ -43,6 +43,25 @@ final class HeadersTest extends TestCase
         self::assertSame(['value'], $actual->getHeader('X-Trace'));
     }
 
+    public function testOkWhenHeadersDifferOnlyInCaseThenMergesThem(): void
+    {
+        /** @Given two headers whose names differ only in case */
+        $headers = [
+            new RawHeader(name: 'Content-Type', value: 'text/html'),
+            new RawHeader(name: 'X-Trace', value: 'abc'),
+            new RawHeader(name: 'x-trace', value: 'def')
+        ];
+
+        /** @When a response is created with them */
+        $response = Response::ok('<p>Hydra</p>', ...$headers);
+
+        /** @Then they are one header under the name given first */
+        self::assertSame(
+            ['Content-Type' => ['text/html'], 'X-Trace' => ['abc', 'def']],
+            $response->getHeaders()
+        );
+    }
+
     public function testNoContentWhenInvokedThenCarriesNoContentType(): void
     {
         /** @When a no-content response is created */
@@ -51,6 +70,18 @@ final class HeadersTest extends TestCase
         /** @Then no Content-Type is announced, because there is no payload for it to describe */
         self::assertFalse($response->hasHeader('Content-Type'));
         self::assertSame([], $response->getHeaders());
+    }
+
+    public function testNoContentWhenNameIsNumericThenKeepsTheHeader(): void
+    {
+        /** @Given a header whose name is a number */
+        $header = new RawHeader(name: '123', value: 'x');
+
+        /** @When a response is created with it */
+        $response = Response::noContent($header);
+
+        /** @Then the header is carried */
+        self::assertSame('x', $response->getHeaderLine('123'));
     }
 
     public function testWithHeaderWhenTeCarriesOnlyTrailersThenKeepsIt(): void
@@ -75,6 +106,21 @@ final class HeadersTest extends TestCase
 
         /** @Then the header is returned as an empty array */
         self::assertSame([], $actual);
+    }
+
+    public function testWithAddedHeaderWhenValueIsRepeatedThenKeepsBoth(): void
+    {
+        /** @Given a response with a header */
+        $response = Response::noContent()->withHeader('X-Trace', 'abc');
+
+        /** @When the same value is added to it */
+        $actual = $response->withAddedHeader('X-Trace', ['abc', 'def']);
+
+        /** @Then every value is kept in order */
+        self::assertSame(['abc', 'abc', 'def'], $actual->getHeader('X-Trace'));
+
+        /** @And the original response is unchanged */
+        self::assertSame(['abc'], $response->getHeader('X-Trace'));
     }
 
     public function testNoContentWhenContentTypeIsPdfThenHeaderReflectsIt(): void
@@ -167,6 +213,18 @@ final class HeadersTest extends TestCase
 
         /** @When a header is set to a value carrying a forbidden control character */
         $response->withHeader('X-Trace', $value);
+    }
+
+    public function testWithoutHeaderWhenNameIsMixedCaseThenRemovesTheHeader(): void
+    {
+        /** @Given a response with a header */
+        $response = Response::noContent()->withHeader('X-Trace', 'abc');
+
+        /** @When the header is removed under the name it was set with */
+        $actual = $response->withoutHeader('X-Trace');
+
+        /** @Then it is gone */
+        self::assertFalse($actual->hasHeader('X-Trace'));
     }
 
     public function testOkWhenNoContentTypeGivenThenCarriesDefaultContentType(): void

@@ -7,7 +7,9 @@ namespace TinyBlocks\Http\Client\Resilience;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
+use TinyBlocks\Http\Internal\Client\Resilience\AttemptDispatch;
 use TinyBlocks\Http\Internal\Client\Resilience\RetryLoop;
+use TinyBlocks\Http\Internal\Client\Resilience\RetryScope;
 use TinyBlocks\Time\MonotonicClock;
 
 /**
@@ -19,6 +21,13 @@ use TinyBlocks\Time\MonotonicClock;
  * {@see RetryAfter} policy.
  * Any other failure raised by the decorated client propagates immediately. When the attempts
  * are exhausted, the last response is returned or the last failure is rethrown.</p>
+ *
+ * <p><strong>Every method is retried by default, POST and PATCH included.</strong> A failed attempt may
+ * still have reached the server, so a retried POST can be applied twice. Keep the retries to the requests
+ * that are safe to repeat with {@see RetryingClient::withIdempotentRequestsOnly()}, or send an
+ * <code>Idempotency-Key</code> header the server honors.</p>
+ *
+ * <p>The body is rewound before each new attempt. A request whose body cannot be rewound is sent once.</p>
  *
  * <p>Every failed attempt, the final one included, is reported to the configured
  * {@see RetryListener} with its elapsed interval, {@see AttemptOutcome}, request, and
@@ -46,11 +55,11 @@ final readonly class RetryingClient implements ClientInterface
     ) {
         $this->loop = new RetryLoop(
             clock: $clock,
-            client: $client,
+            scope: RetryScope::ALL_REQUESTS,
             backoff: $backoff,
             sleeper: $sleeper,
+            dispatch: new AttemptDispatch(client: $client, retryAfter: $retryAfter),
             listener: $listener,
-            retryAfter: $retryAfter,
             maxAttempts: $maxAttempts
         );
     }
@@ -72,5 +81,18 @@ final readonly class RetryingClient implements ClientInterface
     public function sendRequest(RequestInterface $request): ResponseInterface
     {
         return $this->loop->run(request: $request);
+    }
+
+    /**
+     * Returns a copy of the RetryingClient that retries only the requests that are safe to repeat.
+     *
+     * <p>They are the ones whose method is idempotent (GET, HEAD, PUT, DELETE, OPTIONS and TRACE) and the ones
+     * carrying an <code>Idempotency-Key</code> header. Any other request is sent once.</p>
+     *
+     * @return RetryingClient A new instance sending every other request a single time.
+     */
+    public function withIdempotentRequestsOnly(): RetryingClient
+    {
+        return clone($this, ['loop' => $this->loop->within(scope: RetryScope::IDEMPOTENT_REQUESTS)]);
     }
 }

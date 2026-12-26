@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TinyBlocks\Http\Exceptions;
 
 use InvalidArgumentException;
+use TinyBlocks\Http\Internal\RedactedUrl;
 
 /**
  * Raised when a base URL passed to <code>Http::with()</code> or <code>HttpBuilder::withBaseUrl()</code>
@@ -23,7 +24,7 @@ final class BaseUrlIsInvalid extends InvalidArgumentException implements HttpExc
     {
         $template = BaseUrlIsInvalid::REASON_TEMPLATE;
 
-        parent::__construct(message: sprintf($template, $url));
+        parent::__construct(message: sprintf($template, RedactedUrl::from(url: $url)->toString()));
     }
 
     /**

@@ -8,14 +8,12 @@ use InvalidArgumentException;
 
 final class CookieValueIsInvalid extends InvalidArgumentException
 {
-    private const string REASON_TEMPLATE = 'Cookie value <%s> is invalid. A value must not contain control characters, '
+    private const string REASON = 'Cookie value is invalid. A value must not contain control characters, '
         . 'whitespace, double quotes, commas, semicolons, or backslashes. Encode the value '
         . '(e.g., URL-encode or Base64) before passing it.';
 
-    public function __construct(string $value)
+    public function __construct()
     {
-        $template = CookieValueIsInvalid::REASON_TEMPLATE;
-
-        parent::__construct(message: sprintf($template, $value));
+        parent::__construct(message: CookieValueIsInvalid::REASON);
     }
 }

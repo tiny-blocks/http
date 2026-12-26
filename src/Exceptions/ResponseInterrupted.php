@@ -8,6 +8,7 @@ use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\NetworkExceptionInterface;
 use Psr\Http\Message\RequestInterface;
 use RuntimeException;
+use TinyBlocks\Http\Internal\RedactedText;
 
 /**
  * Raised when the connection drops or times out after the response headers arrived.
@@ -19,7 +20,9 @@ final class ResponseInterrupted extends RuntimeException implements HttpExceptio
 {
     private function __construct(private readonly RequestInterface $request, ClientExceptionInterface $exception)
     {
-        parent::__construct(message: $exception->getMessage(), previous: $exception);
+        $reason = RedactedText::from(text: $exception->getMessage());
+
+        parent::__construct(message: $reason->toString(), previous: $exception);
     }
 
     /**
@@ -27,7 +30,8 @@ final class ResponseInterrupted extends RuntimeException implements HttpExceptio
      *
      * @param RequestInterface $request The request whose response was interrupted.
      * @param ClientExceptionInterface $exception The failure of the client, preserved as the previous throwable.
-     * @return ResponseInterrupted The composed exception carrying the message of the original failure.
+     * @return ResponseInterrupted The composed exception carrying the message of the original failure, without the user
+     *                             info and the query of the URLs in it.
      */
     public static function from(RequestInterface $request, ClientExceptionInterface $exception): ResponseInterrupted
     {

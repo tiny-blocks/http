@@ -53,4 +53,9 @@ final class DecodedContent implements ResponseContent
             throw ResponseBodyIsNotEncodable::from(exception: $exception);
         }
     }
+
+    public function bodyOrFail(): Body
+    {
+        return $this->body();
+    }
 }

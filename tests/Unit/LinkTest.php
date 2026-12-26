@@ -41,6 +41,19 @@ final class LinkTest extends TestCase
         );
     }
 
+    public function testToWhenRefusedUriCarriesASecretThenTheMessageDoesNot(): void
+    {
+        /** @Given a URI that is refused and carries credentials */
+        $uri = "https://user:SECRET@api.example.com/dragons?token=SECRET\n";
+
+        /** @Then the exception names it without them */
+        $this->expectException(LinkUriIsInvalid::class);
+        $this->expectExceptionMessage('Link URI <https://api.example.com/dragons> is invalid.');
+
+        /** @When a link is created to it */
+        Link::to(uri: $uri, relation: LinkRelation::NEXT);
+    }
+
     public function testToArrayWhenSingleLinkGivenThenRendersFoldedLinkValue(): void
     {
         /** @Given a Link to a single next-page target */

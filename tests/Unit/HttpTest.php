@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Test\TinyBlocks\Http\Unit;
 
 use Nyholm\Psr7\Factory\Psr17Factory;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Throwable;
 use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\Client\Transports\NetworkTransport;
 use TinyBlocks\Http\Code;
@@ -15,6 +17,7 @@ use TinyBlocks\Http\Exceptions\HttpNetworkFailed;
 use TinyBlocks\Http\Exceptions\HttpRequestFailed;
 use TinyBlocks\Http\Exceptions\HttpRequestInvalid;
 use TinyBlocks\Http\Exceptions\MalformedPath;
+use TinyBlocks\Http\Exceptions\TransportFailure;
 use TinyBlocks\Http\Headers;
 use TinyBlocks\Http\Http;
 use TinyBlocks\Http\Method;
@@ -81,6 +84,25 @@ final class HttpTest extends TestCase
 
         /** @Then an Http instance is returned without throwing */
         self::assertInstanceOf(Http::class, $http);
+    }
+
+    #[DataProvider('urlsWithQueries')]
+    public function testSendWhenUrlAlreadyHasPartsThenMergesTheQuery(string $url, string $expected): void
+    {
+        /** @Given a client that captures the request it is given */
+        $client = CapturingClient::returningStatus(statusCode: 200);
+
+        /** @And an Http over it */
+        $http = Http::with(baseUrl: 'https://api.example.com', transport: NetworkTransport::with(
+            client: $client,
+            factory: $this->factory
+        ));
+
+        /** @When a request with query parameters is sent */
+        $http->send(request: Request::get(url: $url, queryParameters: ['page' => 2, 'q' => 'fire breath']));
+
+        /** @Then they are added to the query and before the fragment */
+        self::assertSame($expected, (string)$client->captured?->getUri());
     }
 
     public function testWithWhenHttpsGivenThenAcceptsWithoutThrowing(): void
@@ -260,6 +282,24 @@ final class HttpTest extends TestCase
         self::assertSame('https://api.example.com/dragons', (string)$client->captured->getUri());
     }
 
+    public function testSendWhenEveryQueryParameterIsNullThenTheUrlIsUnchanged(): void
+    {
+        /** @Given a client that captures the request it is given */
+        $client = CapturingClient::returningStatus(statusCode: 200);
+
+        /** @And an Http over it */
+        $http = Http::with(baseUrl: 'https://api.example.com', transport: NetworkTransport::with(
+            client: $client,
+            factory: $this->factory
+        ));
+
+        /** @When a request whose query parameters are all null is sent */
+        $http->send(request: Request::get(url: '/dragons?page=1', queryParameters: ['cursor' => null]));
+
+        /** @Then nothing is added to the URL */
+        self::assertSame('https://api.example.com/dragons?page=1', (string)$client->captured?->getUri());
+    }
+
     public function testSendWhenNoDefaultHeadersGivenThenJsonDefaultsStillApply(): void
     {
         /** @Given a capturing client */
@@ -376,6 +416,28 @@ final class HttpTest extends TestCase
 
         /** @When sending a request whose path is protocol-relative */
         $http->send(request: Request::get(url: '//evil.example.com/attack'));
+    }
+
+    #[DataProvider('failureTexts')]
+    public function testSendWhenTheClientFailsThenTheReasonCarriesNoSecretOfAUrl(string $text, string $expected): void
+    {
+        /** @Given an Http over a client that fails with the text */
+        $http = Http::with(
+            baseUrl: 'https://api.example.com',
+            transport: NetworkTransport::with(
+                client: ThrowingClient::throwing(exception: new PsrNetworkException($text)),
+                factory: $this->factory
+            )
+        );
+
+        try {
+            /** @When a request is sent */
+            $http->send(request: Request::get(url: '/dragons'));
+            self::fail('HttpNetworkFailed was expected.');
+        } catch (HttpNetworkFailed $exception) {
+            /** @Then the reason keeps the text without the secret */
+            self::assertSame($expected, $exception->reason());
+        }
     }
 
     public function testSendWhenPerRequestContentTypeGivenThenOverridesJsonDefault(): void
@@ -546,6 +608,36 @@ final class HttpTest extends TestCase
         $http->send(request: Request::get(url: '/dragons'));
     }
 
+    #[DataProvider('transportFailures')]
+    public function testSendWhenTheRequestFailsThenTheMessageCarriesNoCredentialOfTheUrl(Throwable $failure): void
+    {
+        /** @Given an Http whose base URL carries credentials, over a client that fails naming the whole URL */
+        $http = Http::with(
+            baseUrl: 'https://user:PASSWORD@api.example.com',
+            transport: NetworkTransport::with(
+                client: ThrowingClient::throwing(exception: $failure),
+                factory: $this->factory
+            )
+        );
+
+        try {
+            /** @When a request with a secret in its query is sent */
+            $http->send(request: Request::get(url: '/dragons', queryParameters: ['api_key' => 'SECRET']));
+            self::fail('TransportFailure was expected.');
+        } catch (TransportFailure $exception) {
+            /** @Then the message names the request without the user info and the query */
+            self::assertStringContainsString('GET https://api.example.com/dragons', $exception->getMessage());
+            self::assertStringNotContainsString('PASSWORD', $exception->getMessage());
+            self::assertStringNotContainsString('SECRET', $exception->getMessage());
+
+            /** @And the URL stays complete for the caller that asks for it */
+            self::assertSame(
+                'https://user:PASSWORD@api.example.com/dragons?api_key=SECRET',
+                $exception->url()
+            );
+        }
+    }
+
     public function testSendWhenBaseUrlEndsWithSlashAndPathLeadsWithSlashThenNoDoubleSlash(): void
     {
         /** @Given a transport seeded with a 200 response and a base URL ending in slash */
@@ -698,5 +790,61 @@ final class HttpTest extends TestCase
         /** @Then the composed URI joins them with exactly one slash */
         self::assertNotNull($client->captured);
         self::assertSame('https://api.example.com/dragons', (string)$client->captured->getUri());
+    }
+
+    public static function failureTexts(): array
+    {
+        return [
+            'no URL'                  => ['connection refused', 'connection refused'],
+            'a question'              => ['Is the host up? No.', 'Is the host up? No.'],
+            'several URLs'            => [
+                'from https://user:SECRET@a.test/v1?k=SECRET to https://b.test/v2?k=SECRET failed',
+                'from https://a.test/v1 to https://b.test/v2 failed'
+            ],
+            'a URL without a scheme'  => ['refused //user:SECRET@a.test/v1', 'refused //a.test/v1'],
+            'a path with a query'     => ['refused /v1?api_key=SECRET&k=SECRET after 3 s', 'refused /v1 after 3 s'],
+            'a URL with backslashes'  => ['refused https:\\\\user:SECRET@a.test', 'refused https:\\\\a.test']
+        ];
+    }
+
+    public static function urlsWithQueries(): array
+    {
+        return [
+            'nothing'               => [
+                'url'      => '/dragons',
+                'expected' => 'https://api.example.com/dragons?page=2&q=fire%20breath'
+            ],
+            'a query'               => [
+                'url'      => '/dragons?sort=name',
+                'expected' => 'https://api.example.com/dragons?sort=name&page=2&q=fire%20breath'
+            ],
+            'a fragment'            => [
+                'url'      => '/dragons#top?x',
+                'expected' => 'https://api.example.com/dragons?page=2&q=fire%20breath#top?x'
+            ],
+            'an empty query'        => [
+                'url'      => '/dragons?',
+                'expected' => 'https://api.example.com/dragons?page=2&q=fire%20breath'
+            ],
+            'a query left open'     => [
+                'url'      => '/dragons?sort=name&',
+                'expected' => 'https://api.example.com/dragons?sort=name&page=2&q=fire%20breath'
+            ],
+            'a query and a fragment' => [
+                'url'      => '/dragons?sort=name#top',
+                'expected' => 'https://api.example.com/dragons?sort=name&page=2&q=fire%20breath#top'
+            ]
+        ];
+    }
+
+    public static function transportFailures(): array
+    {
+        $message = 'refused https://user:PASSWORD@api.example.com/dragons?api_key=SECRET';
+
+        return [
+            'client failure'  => [new PsrClientException($message)],
+            'network failure' => [new PsrNetworkException($message)],
+            'request failure' => [new PsrRequestException($message)]
+        ];
     }
 }

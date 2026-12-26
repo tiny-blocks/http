@@ -110,7 +110,7 @@ final class CookieTest extends TestCase
 
         /** @Then an exception indicating the value is invalid is thrown */
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Cookie value <has;semicolon> is invalid');
+        $this->expectExceptionMessage('Cookie value is invalid');
 
         /** @When the value is replaced with one containing forbidden characters */
         $cookie->withValue(value: 'has;semicolon');

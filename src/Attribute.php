@@ -82,13 +82,24 @@ final readonly class Attribute
     /**
      * Returns the Attribute as an integer.
      *
-     * @return int The wrapped value coerced to an integer, or <code>0</code> when it is not scalar.
+     * <p>A number outside the range of a native integer has no integer form, so it gives <code>0</code> like any other
+     * value that cannot be converted, never a number that was not sent. Read such a number through
+     * {@see Attribute::toString()}, which keeps all of its digits.</p>
+     *
+     * @return int The wrapped value coerced to an integer, or <code>0</code> when it is not scalar or does not fit.
      */
     public function toInteger(): int
     {
+        if (!is_scalar($this->value)) {
+            return 0;
+        }
+
+        $exact = filter_var($this->value, FILTER_VALIDATE_INT);
+
         return match (true) {
-            is_scalar($this->value) => (int)$this->value,
-            default                 => 0
+            is_int($exact)                         => $exact,
+            abs((float)$this->value) < PHP_INT_MAX => (int)$this->value,
+            default                                => 0
         };
     }
 }

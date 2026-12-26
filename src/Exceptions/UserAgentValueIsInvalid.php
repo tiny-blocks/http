@@ -11,28 +11,27 @@ use InvalidArgumentException;
  * characters that would corrupt the rendered header line.
  *
  * The product token must not contain control characters or a forward slash (the product-version
- * separator in the rendered header). The version token must not contain control characters.
+ * separator in the rendered header). The version token must not contain control characters. The message never
+ * carries the token.
  */
 final class UserAgentValueIsInvalid extends InvalidArgumentException implements HttpException
 {
-    private const string REASON_TEMPLATE = 'User-Agent token <%s> is invalid. Tokens must not contain control '
+    private const string REASON = 'User-Agent token is invalid. Tokens must not contain control '
         . 'characters (0x00-0x1F, 0x7F). The product token also must not contain a forward slash.';
 
-    private function __construct(string $value)
+    private function __construct()
     {
-        $template = UserAgentValueIsInvalid::REASON_TEMPLATE;
-
-        parent::__construct(message: sprintf($template, $value));
+        parent::__construct(message: UserAgentValueIsInvalid::REASON);
     }
 
     /**
      * Creates a UserAgentValueIsInvalid signaling that the given token is invalid.
      *
-     * @param string $value The offending product or version token.
+     * @param string $value The offending product or version token, left out of the message.
      * @return UserAgentValueIsInvalid The composed exception describing the invalid token.
      */
     public static function for(string $value): UserAgentValueIsInvalid
     {
-        return new UserAgentValueIsInvalid(value: $value);
+        return new UserAgentValueIsInvalid();
     }
 }

@@ -6,6 +6,7 @@ namespace TinyBlocks\Http\Server;
 
 use Psr\Http\Message\ResponseInterface;
 use TinyBlocks\Http\Code;
+use TinyBlocks\Http\Exceptions\ResponseBodyIsNotEncodable;
 use TinyBlocks\Http\Headerable;
 
 /**
@@ -23,6 +24,7 @@ interface Responses
      * @param mixed $body The body of the response.
      * @param Headerable ...$headers Optional additional headers for the response.
      * @return ResponseInterface The generated 200 OK response.
+     * @throws ResponseBodyIsNotEncodable If the body cannot be encoded as JSON, such as one carrying INF or NAN.
      */
     public static function ok(mixed $body, Headerable ...$headers): ResponseInterface;
 
@@ -33,6 +35,7 @@ interface Responses
      * @param Code $code The HTTP status code for the response.
      * @param Headerable ...$headers Optional additional headers for the response.
      * @return ResponseInterface The generated response with the specified status code, body, and headers.
+     * @throws ResponseBodyIsNotEncodable If the body cannot be encoded as JSON, such as one carrying INF or NAN.
      */
     public static function from(mixed $body, Code $code, Headerable ...$headers): ResponseInterface;
 
@@ -42,6 +45,7 @@ interface Responses
      * @param mixed $body The body of the response.
      * @param Headerable ...$headers Optional additional headers for the response.
      * @return ResponseInterface The generated 201 Created response.
+     * @throws ResponseBodyIsNotEncodable If the body cannot be encoded as JSON, such as one carrying INF or NAN.
      */
     public static function created(mixed $body, Headerable ...$headers): ResponseInterface;
 
@@ -51,6 +55,7 @@ interface Responses
      * @param mixed $body The body of the response.
      * @param Headerable ...$headers Optional additional headers for the response.
      * @return ResponseInterface The generated 202 Accepted response.
+     * @throws ResponseBodyIsNotEncodable If the body cannot be encoded as JSON, such as one carrying INF or NAN.
      */
     public static function accepted(mixed $body, Headerable ...$headers): ResponseInterface;
 
@@ -60,6 +65,7 @@ interface Responses
      * @param mixed $body The body of the response.
      * @param Headerable ...$headers Optional additional headers for the response.
      * @return ResponseInterface The generated 409 Conflict response.
+     * @throws ResponseBodyIsNotEncodable If the body cannot be encoded as JSON, such as one carrying INF or NAN.
      */
     public static function conflict(mixed $body, Headerable ...$headers): ResponseInterface;
 
@@ -69,6 +75,7 @@ interface Responses
      * @param mixed $body The body of the response.
      * @param Headerable ...$headers Optional additional headers for the response.
      * @return ResponseInterface The generated 404 Not Found response.
+     * @throws ResponseBodyIsNotEncodable If the body cannot be encoded as JSON, such as one carrying INF or NAN.
      */
     public static function notFound(mixed $body, Headerable ...$headers): ResponseInterface;
 
@@ -78,6 +85,7 @@ interface Responses
      * @param mixed $body The body of the response.
      * @param Headerable ...$headers Optional additional headers for the response.
      * @return ResponseInterface The generated 403 Forbidden response.
+     * @throws ResponseBodyIsNotEncodable If the body cannot be encoded as JSON, such as one carrying INF or NAN.
      */
     public static function forbidden(mixed $body, Headerable ...$headers): ResponseInterface;
 
@@ -99,6 +107,7 @@ interface Responses
      * @param mixed $body The body of the response.
      * @param Headerable ...$headers Optional additional headers for the response.
      * @return ResponseInterface The generated 502 Bad Gateway response.
+     * @throws ResponseBodyIsNotEncodable If the body cannot be encoded as JSON, such as one carrying INF or NAN.
      */
     public static function badGateway(mixed $body, Headerable ...$headers): ResponseInterface;
 
@@ -108,6 +117,7 @@ interface Responses
      * @param mixed $body The body of the response.
      * @param Headerable ...$headers Optional additional headers for the response.
      * @return ResponseInterface The generated 400 Bad Request response.
+     * @throws ResponseBodyIsNotEncodable If the body cannot be encoded as JSON, such as one carrying INF or NAN.
      */
     public static function badRequest(mixed $body, Headerable ...$headers): ResponseInterface;
 
@@ -117,6 +127,7 @@ interface Responses
      * @param mixed $body The body of the response.
      * @param Headerable ...$headers Optional additional headers for the response.
      * @return ResponseInterface The generated 401 Unauthorized response.
+     * @throws ResponseBodyIsNotEncodable If the body cannot be encoded as JSON, such as one carrying INF or NAN.
      */
     public static function unauthorized(mixed $body, Headerable ...$headers): ResponseInterface;
 
@@ -126,6 +137,7 @@ interface Responses
      * @param mixed $body The body of the response.
      * @param Headerable ...$headers Optional additional headers for the response.
      * @return ResponseInterface The generated 503 Service Unavailable response.
+     * @throws ResponseBodyIsNotEncodable If the body cannot be encoded as JSON, such as one carrying INF or NAN.
      */
     public static function serviceUnavailable(mixed $body, Headerable ...$headers): ResponseInterface;
 
@@ -135,6 +147,7 @@ interface Responses
      * @param mixed $body The body of the response.
      * @param Headerable ...$headers Optional additional headers for the response.
      * @return ResponseInterface The generated 500 Internal Server Error response.
+     * @throws ResponseBodyIsNotEncodable If the body cannot be encoded as JSON, such as one carrying INF or NAN.
      */
     public static function internalServerError(mixed $body, Headerable ...$headers): ResponseInterface;
 
@@ -144,6 +157,7 @@ interface Responses
      * @param mixed $body The body of the response.
      * @param Headerable ...$headers Optional additional headers for the response.
      * @return ResponseInterface The generated 422 Unprocessable Entity response.
+     * @throws ResponseBodyIsNotEncodable If the body cannot be encoded as JSON, such as one carrying INF or NAN.
      */
     public static function unprocessableEntity(mixed $body, Headerable ...$headers): ResponseInterface;
 }

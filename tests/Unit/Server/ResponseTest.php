@@ -21,9 +21,12 @@ use TinyBlocks\Http\Charset;
 use TinyBlocks\Http\Code;
 use TinyBlocks\Http\ContentType;
 use TinyBlocks\Http\Exceptions\BodyTypeIsUnsupported;
+use TinyBlocks\Http\Exceptions\ResponseBodyIsNotEncodable;
+use TinyBlocks\Http\Exceptions\StatusCodeIsOutOfRange;
 use TinyBlocks\Http\Link;
 use TinyBlocks\Http\LinkRelation;
 use TinyBlocks\Http\Server\Response;
+use TinyBlocks\Time\Instant;
 
 final class ResponseTest extends TestCase
 {
@@ -540,6 +543,17 @@ final class ResponseTest extends TestCase
         self::assertTrue(Code::isErrorCode(code: $actual->getStatusCode()));
     }
 
+    #[DataProvider('invalidTextBodies')]
+    public function testOkWhenTextIsNotValidUtf8ThenReplacesOnlyTheInvalidBytes(mixed $body, string $expected): void
+    {
+        /** @Given a body carrying text that is not valid UTF-8 */
+        /** @When a response is created with it */
+        $response = Response::ok(body: $body);
+
+        /** @Then the invalid bytes are replaced and the rest is kept */
+        self::assertSame($expected, (string)$response->getBody());
+    }
+
     public function testWithStatusWhenInvokedThenReturnsResponseWithUpdatedCode(): void
     {
         /** @Given an HTTP response */
@@ -563,6 +577,21 @@ final class ResponseTest extends TestCase
 
         /** @Then null is returned */
         self::assertNull($value);
+    }
+
+    #[DataProvider('statusesOutOfRange')]
+    public function testWithStatusWhenCodeIsOutOfRangeThenStatusCodeIsOutOfRange(int $code): void
+    {
+        /** @Given an HTTP response */
+        $response = Response::noContent();
+
+        /** @Then an exception naming the range is raised */
+        $template = 'Status code <%d> is out of range. It must be from 100 to 599.';
+        $this->expectException(StatusCodeIsOutOfRange::class);
+        $this->expectExceptionMessage(sprintf($template, $code));
+
+        /** @When a status outside of it is given */
+        $response->withStatus($code);
     }
 
     #[DataProvider('responseFromProvider')]
@@ -631,6 +660,22 @@ final class ResponseTest extends TestCase
         self::assertSame(1, $written);
     }
 
+    #[DataProvider('acceptedStatuses')]
+    public function testWithStatusWhenCodeIsWithinTheRangeThenTheResponseCarriesIt(int $code, string $expected): void
+    {
+        /** @Given an HTTP response */
+        $response = Response::noContent();
+
+        /** @When a status within the range is given */
+        $updated = $response->withStatus($code);
+
+        /** @Then the response carries it */
+        self::assertSame($code, $updated->getStatusCode());
+
+        /** @And its reason phrase is empty when the Code enum does not name it */
+        self::assertSame($expected, $updated->getReasonPhrase());
+    }
+
     public function testGetBodyWhenMetadataRequestedAfterCloseThenReturnsEmptyArray(): void
     {
         /** @Given a closed response stream */
@@ -657,6 +702,30 @@ final class ResponseTest extends TestCase
 
         /** @Then the constructor is private to prevent direct instantiation */
         self::assertTrue($constructor->isPrivate());
+    }
+
+    public function testOkWhenAnArrayCarriesASerializableValueThenItsOwnFormIsWritten(): void
+    {
+        /** @Given an array carrying a value that knows its JSON form */
+        $body = ['created_at' => Instant::fromString(value: '2026-12-09T12:00:00+00:00')];
+
+        /** @When a response is created with it */
+        $response = Response::ok(body: $body);
+
+        /** @Then the value is written in that form */
+        self::assertSame('{"created_at":"2026-12-09T12:00:00+00:00"}', (string)$response->getBody());
+    }
+
+    #[DataProvider('unencodableBodies')]
+    public function testOkWhenBodyCannotBeEncodedThenThrowsResponseBodyIsNotEncodable(mixed $body): void
+    {
+        /** @Given a body carrying a number JSON cannot represent */
+        /** @Then an exception telling so is raised */
+        $this->expectException(ResponseBodyIsNotEncodable::class);
+        $this->expectExceptionMessage('Response body cannot be encoded as JSON: Inf and NaN cannot be JSON encoded.');
+
+        /** @When a response is created with it */
+        Response::ok(body: $body);
     }
 
     public function testWithStatusWhenCustomReasonPhraseGivenThenReasonPhraseIsHonored(): void
@@ -798,6 +867,15 @@ final class ResponseTest extends TestCase
         self::assertSame('w+b', $mode);
     }
 
+    public static function acceptedStatuses(): array
+    {
+        return [
+            'lowest of the range'    => [100, 'Continue'],
+            'highest of the range'   => [599, ''],
+            'success without a case' => [299, '']
+        ];
+    }
+
     public static function bodyProviderData(): array
     {
         return [
@@ -849,6 +927,37 @@ final class ResponseTest extends TestCase
                 'body'     => PHP_INT_MAX,
                 'expected' => (string)PHP_INT_MAX
             ]
+        ];
+    }
+
+    public static function invalidTextBodies(): array
+    {
+        return [
+            'an array'  => [['name' => "Jos\xE9", 'age' => 3], '{"name":"Jos�","age":3}'],
+            'an object' => [
+                new Product(name: "Jos\xE9", amount: new Amount(value: 1.0, currency: Currency::USD)),
+                '{"name":"Jos�","amount":{"value":1.0,"currency":"USD"}}'
+            ]
+        ];
+    }
+
+    public static function unencodableBodies(): array
+    {
+        return [
+            'a number'               => [NAN],
+            'an array'               => [['ratio' => INF]],
+            'an object with a float' => [new Product(
+                name: 'Product One',
+                amount: new Amount(value: NAN, currency: Currency::USD)
+            )]
+        ];
+    }
+
+    public static function statusesOutOfRange(): array
+    {
+        return [
+            'below the range' => [99],
+            'above the range' => [600]
         ];
     }
 

@@ -11,6 +11,7 @@ use PHPUnit\Framework\TestCase;
 use TinyBlocks\Http\Charset;
 use TinyBlocks\Http\ContentType;
 use TinyBlocks\Http\Cookie;
+use TinyBlocks\Http\Exceptions\HeaderValueIsInvalid;
 use TinyBlocks\Http\Headers;
 
 final class HeadersTest extends TestCase
@@ -180,6 +181,18 @@ final class HeadersTest extends TestCase
         self::assertCount(2, $array);
     }
 
+    public function testApplyToWhenANameIsNumericThenAttachesTheHeader(): void
+    {
+        /** @Given headers whose name is a number */
+        $headers = Headers::fromArray(entries: ['123' => 'x']);
+
+        /** @When they are applied to a PSR-7 request */
+        $applied = $headers->applyTo(message: new Psr17Factory()->createRequest('GET', 'https://api.example.com'));
+
+        /** @Then the message carries the header */
+        self::assertSame('x', $applied->getHeaderLine('123'));
+    }
+
     #[DataProvider('invalidHeaderValueProvider')]
     public function testFromArrayWhenInvalidHeaderValueGivenThenThrows(string $value): void
     {
@@ -314,6 +327,22 @@ final class HeadersTest extends TestCase
         self::assertCount(1, $merged->toArray());
     }
 
+    public function testMergedWithWhenNamesAreNumericThenKeepsTheExistingOnes(): void
+    {
+        /** @Given headers whose name is a number */
+        $headers = Headers::fromArray(entries: ['123' => 'mine']);
+
+        /** @And others that repeat it and add another number */
+        $other = Headers::fromArray(entries: ['123' => 'theirs', '456' => 'new']);
+
+        /** @When they are merged */
+        $merged = $headers->mergedWith(other: $other);
+
+        /** @Then the existing one wins and the other is added */
+        self::assertSame('mine', $merged->get(name: '123'));
+        self::assertSame('new', $merged->get(name: '456'));
+    }
+
     public function testFromMessageWhenMultiValueHeaderGivenThenFoldsWithComma(): void
     {
         /** @Given a PSR-7 response with a header that carries multiple values */
@@ -354,6 +383,21 @@ final class HeadersTest extends TestCase
 
         /** @Then the same request instance is returned without modification */
         self::assertSame($psrRequest, $applied);
+    }
+
+    public function testFromArrayWhenValueIsInvalidThenTheMessageDoesNotCarryIt(): void
+    {
+        /** @Given a credential read with the line break at its end */
+        $entries = ['Authorization' => "Bearer SECRET\n"];
+
+        /** @Then the exception describes the rule alone */
+        $this->expectException(HeaderValueIsInvalid::class);
+        $this->expectExceptionMessage(
+            'Header value is invalid. Values must not contain control characters other than horizontal tab (0x09).'
+        );
+
+        /** @When headers are created with it */
+        Headers::fromArray(entries: $entries);
     }
 
     public function testFromMessageWhenEmptyHeadersGivenThenReturnsEmptyHeaders(): void

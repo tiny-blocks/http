@@ -18,7 +18,8 @@ final class ReferencePath
             return $basePath;
         }
 
-        $directory = $basePath === '' ? '/' : preg_replace('~[^/]*$~', '', $basePath);
+        $lastSegmentLength = strcspn(strrev($basePath), '/');
+        $directory = $basePath === '' ? '/' : substr($basePath, 0, (strlen($basePath) - $lastSegmentLength));
         $template = '%s%s';
         $merged = str_starts_with($path, '/') ? $path : sprintf($template, $directory, $path);
 
@@ -29,17 +30,24 @@ final class ReferencePath
     {
         $segments = explode('/', $path);
         $floor = intval(str_starts_with($path, '/'));
-        $kept = array_reduce(
-            $segments,
-            static fn(array $kept, string $segment): array => match ($segment) {
-                '.'     => $kept,
-                '..'    => array_slice($kept, 0, max($floor, (count($kept) - 1))),
-                default => [...$kept, $segment]
-            },
-            []
-        );
-        $trailing = in_array(end($segments), ReferencePath::DOT_SEGMENTS, true) ? [''] : [];
+        $depth = 0;
+        $kept = [];
 
-        return implode('/', [...$kept, ...$trailing]);
+        foreach ($segments as $segment) {
+            $kept[$depth] = $segment;
+            $depth = match ($segment) {
+                '.'     => $depth,
+                '..'    => max($floor, ($depth - 1)),
+                default => ($depth + 1)
+            };
+        }
+
+        $kept = array_slice($kept, 0, $depth);
+
+        if (in_array(end($segments), ReferencePath::DOT_SEGMENTS, true)) {
+            $kept[] = '';
+        }
+
+        return implode('/', $kept);
     }
 }

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Client;
 
-use JsonException;
 use TinyBlocks\Http\ContentType;
+use TinyBlocks\Http\Exceptions\RequestBodyIsNotEncodable;
 use TinyBlocks\Http\Headers;
 use TinyBlocks\Http\Internal\Client\BodyEncoding;
 use TinyBlocks\Http\Method;
@@ -240,14 +240,7 @@ final readonly class Request
      */
     public function withUrl(string $url): Request
     {
-        return new Request(
-            url: $url,
-            body: $this->body,
-            method: $this->method,
-            headers: $this->headers,
-            bodyEncoding: $this->bodyEncoding,
-            queryParameters: $this->queryParameters
-        );
+        return clone($this, ['url' => $url]);
     }
 
     /**
@@ -262,14 +255,7 @@ final readonly class Request
      */
     public function withHeader(string $name, string $value): Request
     {
-        return new Request(
-            url: $this->url,
-            body: $this->body,
-            method: $this->method,
-            headers: $this->headers->with(name: $name, value: $value),
-            bodyEncoding: $this->bodyEncoding,
-            queryParameters: $this->queryParameters
-        );
+        return clone($this, ['headers' => $this->headers->with(name: $name, value: $value)]);
     }
 
     /**
@@ -280,7 +266,7 @@ final readonly class Request
      * <code>body()</code> again, and a test asserts on them.</p>
      *
      * @return string|null The encoded body, or null when absent.
-     * @throws JsonException If a JSON body carries a value JSON cannot represent, such as INF or NAN.
+     * @throws RequestBodyIsNotEncodable If a JSON body carries a value JSON cannot represent, such as INF or NAN.
      */
     public function encodedBody(): ?string
     {
@@ -309,14 +295,13 @@ final readonly class Request
      */
     public function withFormBody(array $fields): Request
     {
-        return new Request(
-            url: $this->url,
-            body: $fields,
-            method: $this->method,
-            headers: $this->headers->mergedWith(other: Headers::from(ContentType::applicationFormUrlencoded())),
-            bodyEncoding: BodyEncoding::FORM,
-            queryParameters: $this->queryParameters
-        );
+        $contentType = Headers::from(ContentType::applicationFormUrlencoded());
+
+        return clone($this, [
+            'body'         => $fields,
+            'headers'      => $this->headers->mergedWith(other: $contentType),
+            'bodyEncoding' => BodyEncoding::FORM
+        ]);
     }
 
     /**
@@ -340,18 +325,14 @@ final readonly class Request
      */
     public function withMergedHeaders(Headers $defaults): Request
     {
-        return new Request(
-            url: $this->url,
-            body: $this->body,
-            method: $this->method,
-            headers: $this->headers->mergedWith(other: $defaults),
-            bodyEncoding: $this->bodyEncoding,
-            queryParameters: $this->queryParameters
-        );
+        return clone($this, ['headers' => $this->headers->mergedWith(other: $defaults)]);
     }
 
     /**
      * Returns a copy of the Request with the query parameters replaced.
+     *
+     * <p>They are appended to the query the URL already carries, if any, and written before its fragment. A name in
+     * both is sent twice.</p>
      *
      * @param array<string, scalar>|null $queryParameters The replacement query string parameters,
      *   or null to clear them.
@@ -359,13 +340,6 @@ final readonly class Request
      */
     public function withQueryParameters(?array $queryParameters): Request
     {
-        return new Request(
-            url: $this->url,
-            body: $this->body,
-            method: $this->method,
-            headers: $this->headers,
-            bodyEncoding: $this->bodyEncoding,
-            queryParameters: $queryParameters
-        );
+        return clone($this, ['queryParameters' => $queryParameters]);
     }
 }

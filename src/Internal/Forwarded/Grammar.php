@@ -4,25 +4,37 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Forwarded;
 
-use TinyBlocks\Collection\Collection;
 use TinyBlocks\Http\Exceptions\ForwardedIsInvalid;
 
 final readonly class Grammar
 {
+    private const int FLAGS = (PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+
     public function __construct(private string $tokenPattern)
     {
     }
 
-    /**
-     * @return Collection<array<int|string, string|null>>
-     */
-    public function tokensOf(string $value): Collection
+    public function tokensOf(string $value): array
     {
-        preg_match_all($this->tokenPattern, $value, $matches, (PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL));
+        preg_match_all($this->tokenPattern, $value, $tokens, Grammar::FLAGS);
 
-        $tokens = Collection::createFrom(elements: $matches);
-        $matched = $tokens->map(transformations: static fn(array $token): string => $token[0]);
+        $covered = 0;
 
-        return $matched->joinToString(separator: '') === $value ? $tokens : throw ForwardedIsInvalid::syntax();
+        foreach ($tokens as $token) {
+            $covered += strlen($token[0]);
+        }
+
+        return $covered === strlen($value) ? $tokens : throw ForwardedIsInvalid::syntax();
+    }
+
+    public function tokensOfEach(array $values): array
+    {
+        $tokens = [];
+
+        foreach ($values as $value) {
+            array_push($tokens, ...$this->tokensOf(value: $value));
+        }
+
+        return $tokens;
     }
 }

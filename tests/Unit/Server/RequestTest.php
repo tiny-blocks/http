@@ -8,6 +8,7 @@ use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use TinyBlocks\Http\Exceptions\MethodIsUnknown;
 use TinyBlocks\Http\Method;
 use TinyBlocks\Http\Server\Request;
 
@@ -70,6 +71,26 @@ final class RequestTest extends TestCase
         self::assertSame('name', $actual->get(key: 'sort')->toString());
     }
 
+    #[DataProvider('formBodies')]
+    public function testDecodeWhenBodyIsAFormThenExposesItsFields(
+        string $content,
+        ?array $fields,
+        array $expected,
+        string $contentType
+    ): void {
+        /** @Given a server request carrying a form */
+        $serverRequest = new ServerRequest(method: 'POST', uri: 'https://api.example.com/contact')
+            ->withHeader('Content-Type', $contentType)
+            ->withParsedBody($fields)
+            ->withBody($this->factory->createStream($content));
+
+        /** @When the body is decoded */
+        $body = Request::from(request: $serverRequest)->decode()->body();
+
+        /** @Then its fields are exposed */
+        self::assertSame($expected, $body->toArray());
+    }
+
     public function testRawBodyWhenBodyEmptyThenReturnsEmptyString(): void
     {
         /** @Given a server request with an empty body */
@@ -81,6 +102,23 @@ final class RequestTest extends TestCase
 
         /** @Then an empty string is returned */
         self::assertSame('', $actual);
+    }
+
+    public function testHeadersWhenANameIsNumericThenExposesEachOne(): void
+    {
+        /** @Given a server request with a header whose name is a number */
+        $serverRequest = new ServerRequest(
+            method: 'GET',
+            uri: 'https://api.example.com',
+            headers: ['123' => 'x', 'X-Trace' => 'abc-123']
+        );
+
+        /** @When every header is read */
+        $headers = Request::from(request: $serverRequest)->headers();
+
+        /** @Then each one is exposed */
+        self::assertSame('x', $headers->get(name: '123'));
+        self::assertSame('abc-123', $headers->get(name: 'x-trace'));
     }
 
     public function testDecodeWhenBodyGivenThenExposesTypedAccessors(): void
@@ -265,6 +303,19 @@ final class RequestTest extends TestCase
         self::assertSame($attributes['weight'], $route->get(key: 'weight')->toFloat());
     }
 
+    public function testMethodWhenItHasNoNamedCaseThenThrowsMethodIsUnknown(): void
+    {
+        /** @Given a server request whose method the enum does not name */
+        $request = Request::from(request: new ServerRequest(method: 'PROPFIND', uri: 'https://api.example.com'));
+
+        /** @Then an exception naming the method is raised */
+        $this->expectException(MethodIsUnknown::class);
+        $this->expectExceptionMessage('Method <PROPFIND> has no named Method case.');
+
+        /** @When the method is read */
+        $request->method();
+    }
+
     public function testOnlyWhenAbsentKeyRequestedThenMapWrapsNullForThatKey(): void
     {
         /** @Given a server request carrying a single route attribute */
@@ -282,6 +333,21 @@ final class RequestTest extends TestCase
 
         /** @And the absent key resolves to an Attribute wrapping null */
         self::assertSame('', $actual['missing']->toString());
+    }
+
+    public function testDecodeWhenBodyIsJsonAndAlsoParsedThenTheRawBodyIsUsed(): void
+    {
+        /** @Given a server request whose JSON body was also parsed by the framework */
+        $serverRequest = new ServerRequest(method: 'POST', uri: 'https://api.example.com/orders')
+            ->withHeader('Content-Type', 'application/json')
+            ->withParsedBody(['id' => 1])
+            ->withBody($this->factory->createStream('{"id":2}'));
+
+        /** @When the body is decoded */
+        $body = Request::from(request: $serverRequest)->decode()->body();
+
+        /** @Then the raw body is the one read */
+        self::assertSame(['id' => 2], $body->toArray());
     }
 
     public function testDecodeWhenDirectAttributesPresentThenFallbackResolves(): void
@@ -456,6 +522,22 @@ final class RequestTest extends TestCase
         self::assertSame($attributes['skill'], $actual['skill']->toString());
     }
 
+    public function testDecodeWhenAnIntegerIsAboveTheNativeRangeThenKeepsItsDigits(): void
+    {
+        /** @Given a server request with an integer above the native range */
+        $serverRequest = new ServerRequest(method: 'POST', uri: 'https://api.example.com/orders')
+            ->withBody($this->factory->createStream('{"id":18446744073709551615}'));
+
+        /** @When the integer is read */
+        $id = Request::from(request: $serverRequest)->decode()->body()->get(key: 'id');
+
+        /** @Then its text keeps every digit */
+        self::assertSame('18446744073709551615', $id->toString());
+
+        /** @And it has no integer form */
+        self::assertSame(0, $id->toInteger());
+    }
+
     public function testDecodeWhenEmptyStreamAndNonArrayParsedBodyThenReturnsEmpty(): void
     {
         /** @Given an empty stream and a non-array parsed body */
@@ -611,6 +693,60 @@ final class RequestTest extends TestCase
         self::assertSame('', $route->get(key: 'id')->toString());
     }
 
+    public static function formBodies(): array
+    {
+        return [
+            'multipart parsed by the framework'     => [
+                'content'     => "--b\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nHydra\r\n--b--",
+                'fields'      => ['name' => 'Hydra'],
+                'expected'    => ['name' => 'Hydra'],
+                'contentType' => 'multipart/form-data; boundary=b'
+            ],
+            'multipart that nothing parsed'         => [
+                'content'     => "--b\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nHydra\r\n--b--",
+                'fields'      => null,
+                'expected'    => [],
+                'contentType' => 'multipart/form-data; boundary=b'
+            ],
+            'URL-encoded parsed by the framework'   => [
+                'content'     => 'name=Hydra&age=3',
+                'fields'      => ['name' => 'Hydra', 'age' => '3'],
+                'expected'    => ['name' => 'Hydra', 'age' => '3'],
+                'contentType' => 'application/x-www-form-urlencoded'
+            ],
+            'URL-encoded that nothing parsed'       => [
+                'content'     => 'name=Hydra+the+First&skills%5B%5D=Fire&skills%5B%5D=Flight',
+                'fields'      => null,
+                'expected'    => ['name' => 'Hydra the First', 'skills' => ['Fire', 'Flight']],
+                'contentType' => 'application/x-www-form-urlencoded'
+            ],
+            'URL-encoded with an empty parsed body' => [
+                'content'     => 'name=Hydra',
+                'fields'      => [],
+                'expected'    => ['name' => 'Hydra'],
+                'contentType' => 'Application/X-WWW-Form-Urlencoded ; charset=UTF-8'
+            ],
+            'URL-encoded without a body'            => [
+                'content'     => '',
+                'fields'      => null,
+                'expected'    => [],
+                'contentType' => 'application/x-www-form-urlencoded'
+            ],
+            'JSON declared as URL-encoded'          => [
+                'content'     => '{"name":"Hydra"}',
+                'fields'      => ['{"name":"Hydra"}' => ''],
+                'expected'    => ['name' => 'Hydra'],
+                'contentType' => 'application/x-www-form-urlencoded'
+            ],
+            'URL-encoded that reads as a number'    => [
+                'content'     => '42',
+                'fields'      => null,
+                'expected'    => [42 => ''],
+                'contentType' => 'application/x-www-form-urlencoded'
+            ]
+        ];
+    }
+
     public static function httpMethodsProvider(): array
     {
         return [
@@ -646,6 +782,39 @@ final class RequestTest extends TestCase
                 'toBoolean',
                 true
             ],
+            'String with spaces conversion toInteger'                     => ['id', ' 12.9 ', 'toInteger', 12],
+            'String without digits conversion toInteger'                  => ['id', 'dragon', 'toInteger', 0],
+            'Largest integer as a string conversion toInteger'            => [
+                'id',
+                '9223372036854775807',
+                'toInteger',
+                PHP_INT_MAX
+            ],
+            'Lowest integer as a string conversion toInteger'             => [
+                'id',
+                '-9223372036854775808',
+                'toInteger',
+                PHP_INT_MIN
+            ],
+            'Integer above the native range conversion toInteger'         => [
+                'id',
+                '9223372036854775808',
+                'toInteger',
+                0
+            ],
+            'Integer below the native range conversion toInteger'         => [
+                'id',
+                '-9223372036854775809',
+                'toInteger',
+                0
+            ],
+            'Integer above the native range conversion toString'          => [
+                'id',
+                '9223372036854775808',
+                'toString',
+                '9223372036854775808'
+            ],
+            'Float above the native range conversion toInteger'           => ['id', 1.0E+30, 'toInteger', 0],
             'Integer attribute conversion toString'                       => ['id', 123, 'toString', '123'],
             'Integer attribute conversion toFloat'                        => ['id', 123, 'toFloat', 123.0],
             'Integer attribute conversion toBoolean'                      => ['id', 123, 'toBoolean', true],

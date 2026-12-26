@@ -248,6 +248,19 @@ final class HttpBuilderTest extends TestCase
         self::assertSame('HTTPS://api.example.com/v1/items', $transport->lastReceivedRequest()?->url());
     }
 
+    #[DataProvider('refusedUrlsWithSecrets')]
+    public function testWithBaseUrlWhenRefusedThenTheMessageCarriesNoSecret(string $url, string $expected): void
+    {
+        /** @Given a base URL that is refused and carries a secret */
+        /** @Then the exception names it without the secret */
+        $template = 'Base URL <%s> is invalid.';
+        $this->expectException(BaseUrlIsInvalid::class);
+        $this->expectExceptionMessage(sprintf($template, $expected));
+
+        /** @When it is given to the builder */
+        Http::create()->withBaseUrl(url: $url);
+    }
+
     public function testWithBaseUrlWhenInvokedThenOriginalBuilderStillThrows(): void
     {
         /** @Given an empty builder */
@@ -471,6 +484,29 @@ final class HttpBuilderTest extends TestCase
             'capitalized http'  => ['HTTP://api.example.com/v1/items'],
             'protocol relative' => ['//files.example.com/v1/items'],
             'backslashes'       => ['\\\\files.example.com/v1/items']
+        ];
+    }
+
+    public static function refusedUrlsWithSecrets(): array
+    {
+        return [
+            'a query'                          => ['htps://api.test/v1?api_key=SECRET', 'htps://api.test/v1'],
+            'user info'                        => ['htps://user:SECRET@api.test:8443/v1', 'htps://api.test:8443/v1'],
+            'a fragment'                       => ['htps://api.test/v1#SECRET', 'htps://api.test/v1'],
+            'a query on two lines'             => ["htps://api.test/v1?api_key=\nSECRET\n", 'htps://api.test/v1'],
+            'user info without a host'         => ['htps://user:SECRET', 'htps://user'],
+            'user info after one slash'        => ['htps:/user:SECRET@api.test/v1', 'htps:/api.test/v1'],
+            'user info without a scheme'       => ['user:SECRET@api.test/v1', 'api.test/v1'],
+            'user info read as a port'         => ['htps://user:12SECRET/v1', 'htps://user/v1'],
+            'user info after backslashes'      => ['htps:\\\\user:SECRET@api.test/v1', 'htps:\\\\api.test/v1'],
+            'user info with a slash'           => ['htps://user:SEC/RET@api.test/v1', 'htps://api.test/v1'],
+            'user info with a line and slash'  => ["htps://user:SEC\n/RET@api.test/v1", 'htps://api.test/v1'],
+            'user info with an at sign'        => ['htps://user:SEC@RET@api.test/v1', 'htps://api.test/v1'],
+            'user info after a relative URL'   => ['//user:SECRET@api.test/v1', '//api.test/v1'],
+            'nothing, with an address'         => ['htps://[2001:db8::17]:8443/v1', 'htps://[2001:db8::17]:8443/v1'],
+            'nothing, with a port'             => ['htps://api.test:8443', 'htps://api.test:8443'],
+            'nothing, with an at sign'         => ['/users/@me', '/users/@me'],
+            'nothing, with a port and an at'   => ['htps://api.test:80/a:b/@me', 'htps://api.test:80/a:b/@me']
         ];
     }
 

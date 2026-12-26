@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TinyBlocks\Http\Exceptions;
 
 use InvalidArgumentException;
+use TinyBlocks\Http\Internal\RedactedUrl;
 
 /**
  * Raised when a link URI cannot serve as an RFC 8288 link target.
@@ -21,7 +22,7 @@ final class LinkUriIsInvalid extends InvalidArgumentException implements HttpExc
     {
         $template = LinkUriIsInvalid::REASON_TEMPLATE;
 
-        parent::__construct(message: sprintf($template, $uri));
+        parent::__construct(message: sprintf($template, RedactedUrl::from(url: $uri)->toString()));
     }
 
     /**

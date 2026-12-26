@@ -7,7 +7,7 @@ namespace TinyBlocks\Http\Exceptions;
 use InvalidArgumentException;
 
 /**
- * Raised when a Forwarded header, or a part of one, does not follow RFC 7239.
+ * Raised when a Forwarded header, or a part of one, does not follow RFC 7239, or when the header is too large.
  *
  * <p>The message names the part that was refused and never carries its value, which can come from the client
  * and identify a person.</p>
@@ -20,6 +20,8 @@ final class ForwardedIsInvalid extends InvalidArgumentException implements HttpE
     private const string PROTO_REASON = 'Forwarded proto is invalid. It must be a URI scheme name.';
     private const string SYNTAX_REASON = 'Forwarded header is malformed. It must follow the RFC 7239 syntax.';
     private const string REPEATED_REASON = 'Forwarded element is invalid. A parameter must not occur more than once.';
+    private const string OVERSIZED_REASON = 'Forwarded header is too large. It must have at most 8192 bytes and 64 '
+        . 'elements.';
 
     private function __construct(string $reason)
     {
@@ -74,5 +76,15 @@ final class ForwardedIsInvalid extends InvalidArgumentException implements HttpE
     public static function repeated(): ForwardedIsInvalid
     {
         return new ForwardedIsInvalid(reason: ForwardedIsInvalid::REPEATED_REASON);
+    }
+
+    /**
+     * Creates a ForwardedIsInvalid signaling that the header has more bytes or elements than the limits accept.
+     *
+     * @return ForwardedIsInvalid The composed exception describing the header that is too large.
+     */
+    public static function oversized(): ForwardedIsInvalid
+    {
+        return new ForwardedIsInvalid(reason: ForwardedIsInvalid::OVERSIZED_REASON);
     }
 }

@@ -17,11 +17,11 @@ final readonly class CookieValue
     public static function from(string $value): CookieValue
     {
         if (preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
-            throw new CookieValueIsInvalid(value: $value);
+            throw new CookieValueIsInvalid();
         }
 
         if (strpbrk($value, CookieValue::FORBIDDEN_CHARACTERS) !== false) {
-            throw new CookieValueIsInvalid(value: $value);
+            throw new CookieValueIsInvalid();
         }
 
         return new CookieValue(value: $value);

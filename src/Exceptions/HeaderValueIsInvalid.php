@@ -11,28 +11,26 @@ use InvalidArgumentException;
  *
  * Any value containing a control character other than horizontal tab is rejected. This
  * covers carriage return, line feed, and other ASCII control codes that allow an attacker to
- * inject additional response headers.
+ * inject additional response headers. The message never carries the value, which can be a credential.
  */
 final class HeaderValueIsInvalid extends InvalidArgumentException implements HttpException
 {
-    private const string REASON_TEMPLATE = 'Header value <%s> is invalid. Values must not contain control characters '
+    private const string REASON = 'Header value is invalid. Values must not contain control characters '
         . 'other than horizontal tab (0x09).';
 
-    private function __construct(string $value)
+    private function __construct()
     {
-        $template = HeaderValueIsInvalid::REASON_TEMPLATE;
-
-        parent::__construct(message: sprintf($template, $value));
+        parent::__construct(message: HeaderValueIsInvalid::REASON);
     }
 
     /**
      * Creates a HeaderValueIsInvalid signaling that the given value contains a forbidden control character.
      *
-     * @param string $value The offending header value.
+     * @param string $value The offending header value, left out of the message.
      * @return HeaderValueIsInvalid The composed exception describing the invalid header value.
      */
     public static function for(string $value): HeaderValueIsInvalid
     {
-        return new HeaderValueIsInvalid(value: $value);
+        return new HeaderValueIsInvalid();
     }
 }

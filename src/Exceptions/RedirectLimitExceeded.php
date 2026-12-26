@@ -7,12 +7,14 @@ namespace TinyBlocks\Http\Exceptions;
 use Psr\Http\Client\RequestExceptionInterface;
 use Psr\Http\Message\RequestInterface;
 use RuntimeException;
+use TinyBlocks\Http\Internal\RedactedUrl;
 
 /**
  * Raised when a response still redirects after the hops a {@see RedirectPolicy} allows were followed.
  *
  * <p>A PSR-18 request exception: <code>getRequest()</code> returns the last request sent, the one whose
- * response redirected once more, as it was sent, whatever its method.</p>
+ * response redirected once more, as it was sent, whatever its method. The message names its URL without the user
+ * info and the query.</p>
  */
 final class RedirectLimitExceeded extends RuntimeException implements HttpException, RequestExceptionInterface
 {
@@ -21,8 +23,9 @@ final class RedirectLimitExceeded extends RuntimeException implements HttpExcept
     private function __construct(int $maxHops, private readonly RequestInterface $request)
     {
         $template = RedirectLimitExceeded::REASON_TEMPLATE;
+        $target = RedactedUrl::from(url: (string)$request->getUri())->toString();
 
-        parent::__construct(message: sprintf($template, $maxHops, $request->getUri()));
+        parent::__construct(message: sprintf($template, $maxHops, $target));
     }
 
     /**

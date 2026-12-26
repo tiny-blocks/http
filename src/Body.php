@@ -9,7 +9,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
 use TinyBlocks\Http\Internal\BoundedContent;
 use TinyBlocks\Http\Internal\JsonPayload;
-use TinyBlocks\Http\Internal\Server\Stream\StreamFactory;
+use TinyBlocks\Http\Internal\Server\Request\RequestPayload;
 
 /**
  * Decoded payload of an HTTP message, represented as an associative array.
@@ -59,11 +59,15 @@ final readonly class Body
     }
 
     /**
-     * Creates a Body from a PSR-7 server request, decoding the JSON payload up to 64 levels deep.
+     * Creates a Body from a PSR-7 server request, decoding a JSON or a form payload.
      *
-     * When the raw body is empty, falls back to the parsed body and degrades to an empty Body
-     * when the parsed body is not an array. JSON decoding uses <code>JSON_THROW_ON_ERROR</code>;
-     * any decoding failure degrades to an empty Body rather than propagating the exception.
+     * <p>The raw body is decoded as JSON up to 64 levels deep. When it is empty, the parsed body of the request is
+     * used instead. A decoding failure gives an empty Body rather than an exception. An integer above
+     * <code>PHP_INT_MAX</code> is kept as a string with every digit.</p>
+     *
+     * <p>A body declared as <code>application/x-www-form-urlencoded</code> or <code>multipart/form-data</code>, and
+     * that is not a JSON object or array, gives the fields the PSR-7 request already parsed. When it parsed none, a
+     * URL-encoded body is decoded from its raw content and a multipart one gives an empty Body.</p>
      *
      * @param ServerRequestInterface $request The incoming PSR-7 server request.
      * @return Body A Body carrying the decoded payload, or an empty Body when decoding fails or
@@ -71,15 +75,7 @@ final readonly class Body
      */
     public static function fromServerRequest(ServerRequestInterface $request): Body
     {
-        $streamFactory = StreamFactory::fromStream(stream: $request->getBody());
-
-        if ($streamFactory->isEmptyContent()) {
-            $parsedBody = $request->getParsedBody();
-
-            return new Body(data: is_array($parsedBody) ? $parsedBody : []);
-        }
-
-        return new Body(data: JsonPayload::from(content: $streamFactory->content())->toArray());
+        return new Body(data: RequestPayload::from(request: $request)->toArray());
     }
 
     /**

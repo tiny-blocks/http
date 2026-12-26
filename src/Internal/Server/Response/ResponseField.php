@@ -45,6 +45,11 @@ final readonly class ResponseField
         return new ResponseField(name: $fieldName, values: $values);
     }
 
+    public function key(): string
+    {
+        return strtolower($this->name);
+    }
+
     public function name(): string
     {
         return $this->name;
@@ -53,5 +58,18 @@ final readonly class ResponseField
     public function values(): array
     {
         return $this->values;
+    }
+
+    public function addedTo(?ResponseField $existing): ResponseField
+    {
+        return is_null($existing) ? $this : new ResponseField(
+            name: $existing->name,
+            values: array_merge($existing->values, $this->values)
+        );
+    }
+
+    public function replacing(?ResponseField $existing): ResponseField
+    {
+        return is_null($existing) ? $this : new ResponseField(name: $existing->name, values: $this->values);
     }
 }

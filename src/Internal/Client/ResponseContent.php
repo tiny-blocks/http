@@ -7,6 +7,7 @@ namespace TinyBlocks\Http\Internal\Client;
 use Psr\Http\Message\StreamInterface;
 use TinyBlocks\Http\Body;
 use TinyBlocks\Http\Exceptions\ResponseBodyIsNotEncodable;
+use TinyBlocks\Http\Exceptions\ResponseBodyIsNotJson;
 use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
 use TinyBlocks\Http\Exceptions\ResponseStreamIsClosed;
 use TinyBlocks\Http\Exceptions\ResponseStreamIsConsumed;
@@ -49,4 +50,14 @@ interface ResponseContent
      * @throws ResponseBodyIsNotEncodable If the payload is a synthesized body that cannot be encoded as JSON.
      */
     public function content(): string;
+
+    /**
+     * Returns the payload decoded as JSON, refusing one that is not a JSON object or array.
+     *
+     * @return Body The decoded payload, or an empty Body when the payload is empty.
+     * @throws ResponseBodyTooLarge If the payload has to be read and exceeds the byte ceiling.
+     * @throws ResponseBodyIsNotJson If the payload is neither empty nor a JSON object or array.
+     * @throws ResponseStreamIsClosed If the payload has to be read and its stream was closed unread.
+     */
+    public function bodyOrFail(): Body;
 }

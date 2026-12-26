@@ -8,6 +8,8 @@ use Psr\Http\Client\ClientExceptionInterface;
 use RuntimeException;
 use Throwable;
 use TinyBlocks\Http\Client\Request;
+use TinyBlocks\Http\Internal\RedactedText;
+use TinyBlocks\Http\Internal\RedactedUrl;
 use TinyBlocks\Http\Method;
 
 /**
@@ -20,15 +22,19 @@ final class HttpRequestFailed extends RuntimeException implements TransportFailu
 {
     private const string REASON_TEMPLATE = 'PSR-18 client failed for %s %s: %s';
 
+    private readonly string $reason;
+
     private function __construct(
         private readonly string $url,
         private readonly Method $method,
-        private readonly string $reason,
+        string $reason,
         ?Throwable $previous = null
     ) {
         $template = HttpRequestFailed::REASON_TEMPLATE;
+        $target = RedactedUrl::from(url: $url)->toString();
+        $this->reason = RedactedText::from(text: $reason)->toString();
 
-        parent::__construct(message: sprintf($template, $method->value, $url, $reason), previous: $previous);
+        parent::__construct(message: sprintf($template, $method->value, $target, $this->reason), previous: $previous);
     }
 
     /**

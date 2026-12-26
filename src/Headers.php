@@ -27,7 +27,7 @@ final readonly class Headers
         $lowerIndex = [];
 
         foreach (array_keys($entries) as $name) {
-            $lowerIndex[strtolower($name)] = $name;
+            $lowerIndex[strtolower((string)$name)] = $name;
         }
 
         $this->entries = $entries;
@@ -78,7 +78,7 @@ final readonly class Headers
         $fields = [];
 
         foreach ($entries as $name => $value) {
-            $fields[HeaderName::from(value: $name)->toString()] = HeaderValue::from(value: $value)->toString();
+            $fields[HeaderName::from(value: (string)$name)->toString()] = HeaderValue::from(value: $value)->toString();
         }
 
         return new Headers(entries: $fields);
@@ -164,7 +164,7 @@ final readonly class Headers
         $applied = $message;
 
         foreach ($this->entries as $name => $value) {
-            $applied = $applied->withHeader($name, $value);
+            $applied = $applied->withHeader((string)$name, $value);
         }
 
         return $applied;
@@ -204,7 +204,7 @@ final readonly class Headers
         $merged = $this->entries;
 
         foreach ($other->entries as $name => $value) {
-            if (isset($this->lowerIndex[strtolower($name)])) {
+            if (isset($this->lowerIndex[strtolower((string)$name)])) {
                 continue;
             }
 

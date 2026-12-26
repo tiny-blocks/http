@@ -33,6 +33,11 @@ final readonly class UriReference
         );
     }
 
+    public function scheme(): string
+    {
+        return strtolower(($this->scheme ?? ''));
+    }
+
     public function toString(): string
     {
         $template = '%s%s%s%s';
@@ -53,7 +58,7 @@ final readonly class UriReference
     {
         $isAbsolute = (($this->authority ?? '') !== '');
 
-        if (!$isAbsolute || !in_array(strtolower(($this->scheme ?? '')), $schemes, true)) {
+        if (!$isAbsolute || !in_array($this->scheme(), $schemes, true)) {
             return null;
         }
 

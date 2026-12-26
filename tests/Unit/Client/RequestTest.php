@@ -11,6 +11,7 @@ use TinyBlocks\Http\CacheControl;
 use TinyBlocks\Http\Charset;
 use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\ContentType;
+use TinyBlocks\Http\Exceptions\RequestBodyIsNotEncodable;
 use TinyBlocks\Http\Headers;
 use TinyBlocks\Http\Method;
 use TinyBlocks\Http\ResponseCacheDirectives;
@@ -408,6 +409,20 @@ final class RequestTest extends TestCase
 
         /** @Then the query parameters are propagated */
         self::assertSame($queryParameters, $request->queryParameters());
+    }
+
+    public function testEncodedBodyWhenBodyCannotBeEncodedThenThrowsRequestBodyIsNotEncodable(): void
+    {
+        /** @Given a request whose body carries a number JSON cannot represent */
+        $request = Request::post(url: '/dragons', body: ['ratio' => NAN]);
+
+        /** @Then an exception carrying the code of the encoder is raised */
+        $this->expectException(RequestBodyIsNotEncodable::class);
+        $this->expectExceptionCode(JSON_ERROR_INF_OR_NAN);
+        $this->expectExceptionMessage('Request body cannot be encoded as JSON: Inf and NaN cannot be JSON encoded.');
+
+        /** @When the body is encoded */
+        $request->encodedBody();
     }
 
     public function testWithQueryParametersWhenInvokedThenReturnsNewInstanceWithReplacedQueryParameters(): void
