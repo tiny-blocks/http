@@ -4,16 +4,19 @@
     "license": "MIT",
     "type": "library",
     "keywords": [
+        "php",
         "http",
         "psr-7",
+        "cookie",
         "psr-15",
         "psr-17",
         "psr-18",
-        "cookie",
-        "http-codes",
         "http-client",
         "http-server",
-        "tiny-blocks"
+        "open-source",
+        "tiny-blocks",
+        "cache-control",
+        "http-status-codes"
     ],
     "authors": [
         {
