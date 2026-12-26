@@ -17,7 +17,8 @@ use TinyBlocks\Http\Internal\Forwarded\ElementLines;
  * {@see Forwarded::hopFromEnd()}, counting from the end, which the client cannot reach.</p>
  *
  * <p>Parsing is strict: a header that does not follow RFC 7239 raises {@see ForwardedIsInvalid}, whose message never
- * carries the value.</p>
+ * carries the value. Since the client writes part of the header, one with more than 8192 bytes or more than 64
+ * elements, over all of its lines, raises it too.</p>
  *
  * @see https://www.rfc-editor.org/rfc/rfc7239
  */
@@ -45,7 +46,7 @@ final readonly class Forwarded implements Headerable
      *
      * @param string $value The header value. An empty one carries no elements, and empty list entries are skipped.
      * @return Forwarded The created instance.
-     * @throws ForwardedIsInvalid If the value does not follow RFC 7239.
+     * @throws ForwardedIsInvalid If the value does not follow RFC 7239 or is larger than the limits.
      */
     public static function from(string $value): Forwarded
     {
@@ -57,7 +58,7 @@ final readonly class Forwarded implements Headerable
      *
      * @param MessageInterface $message The PSR-7 message providing the header.
      * @return Forwarded The created instance, without elements when the message has no such header.
-     * @throws ForwardedIsInvalid If a line does not follow RFC 7239.
+     * @throws ForwardedIsInvalid If a line does not follow RFC 7239 or the lines are larger than the limits.
      */
     public static function fromMessage(MessageInterface $message): Forwarded
     {

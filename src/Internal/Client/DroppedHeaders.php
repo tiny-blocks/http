@@ -5,28 +5,51 @@ declare(strict_types=1);
 namespace TinyBlocks\Http\Internal\Client;
 
 use Psr\Http\Message\RequestInterface;
+use TinyBlocks\Http\Internal\HeaderName;
 
-enum DroppedHeaders
+final readonly class DroppedHeaders
 {
-    case CONTENT;
-    case CREDENTIALS;
+    private const array CONTENT = [
+        'Content-Type',
+        'Content-Length',
+        'Content-Encoding',
+        'Content-Language',
+        'Content-Location',
+        'Transfer-Encoding'
+    ];
+
+    private const array CREDENTIALS = ['Authorization', 'Cookie', 'Proxy-Authorization'];
+
+    private function __construct(private array $names)
+    {
+    }
+
+    public static function content(): DroppedHeaders
+    {
+        return new DroppedHeaders(names: DroppedHeaders::CONTENT);
+    }
+
+    public static function credentials(): DroppedHeaders
+    {
+        return new DroppedHeaders(names: DroppedHeaders::CREDENTIALS);
+    }
+
+    public function with(string ...$names): DroppedHeaders
+    {
+        $dropped = $this->names;
+
+        foreach ($names as $name) {
+            $dropped[] = HeaderName::from(value: $name)->toString();
+        }
+
+        return new DroppedHeaders(names: $dropped);
+    }
 
     public function removedFrom(RequestInterface $request): RequestInterface
     {
-        $names = match ($this) {
-            DroppedHeaders::CONTENT     => [
-                'Content-Type',
-                'Content-Length',
-                'Content-Encoding',
-                'Content-Language',
-                'Content-Location',
-                'Transfer-Encoding'
-            ],
-            DroppedHeaders::CREDENTIALS => ['Authorization', 'Cookie', 'Proxy-Authorization']
-        };
         $stripped = $request;
 
-        foreach ($names as $name) {
+        foreach ($this->names as $name) {
             $stripped = $stripped->withoutHeader($name);
         }
 

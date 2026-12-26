@@ -51,7 +51,7 @@ final readonly class HeaderSettingClient implements ClientInterface
                 continue;
             }
 
-            $request = $request->withHeader($name, $value);
+            $request = $request->withHeader((string)$name, $value);
         }
 
         return $this->client->sendRequest($request);

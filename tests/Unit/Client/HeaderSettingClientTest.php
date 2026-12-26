@@ -136,4 +136,20 @@ final class HeaderSettingClientTest extends TestCase
         self::assertFalse($sentRequest->hasHeader('Correlation-Id'));
         self::assertSame('token-xyz', $sentRequest->getHeaderLine('X-Service-Token'));
     }
+
+    public function testSendRequestWhenANameIsNumericThenTheHeaderReachesTheClient(): void
+    {
+        /** @Given a network answering a success */
+        $network = new ScriptedClient();
+        $network->answers(new Response());
+
+        /** @And a client setting a header whose name is a number */
+        $client = HeaderSettingClient::with(client: $network, headerValues: ['123' => static fn(): string => 'x']);
+
+        /** @When a request is sent */
+        $client->sendRequest(new Request('GET', 'https://service.test/ping'));
+
+        /** @Then the outbound request carries the header */
+        self::assertSame('x', $network->requestAt(index: 0)->getHeaderLine('123'));
+    }
 }

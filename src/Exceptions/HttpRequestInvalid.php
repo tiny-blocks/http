@@ -8,6 +8,8 @@ use Psr\Http\Client\RequestExceptionInterface;
 use RuntimeException;
 use Throwable;
 use TinyBlocks\Http\Client\Request;
+use TinyBlocks\Http\Internal\RedactedText;
+use TinyBlocks\Http\Internal\RedactedUrl;
 use TinyBlocks\Http\Method;
 
 /**
@@ -19,15 +21,19 @@ final class HttpRequestInvalid extends RuntimeException implements TransportFail
 {
     private const string REASON_TEMPLATE = 'Request is invalid for %s %s: %s';
 
+    private readonly string $reason;
+
     private function __construct(
         private readonly string $url,
         private readonly Method $method,
-        private readonly string $reason,
+        string $reason,
         ?Throwable $previous = null
     ) {
         $template = HttpRequestInvalid::REASON_TEMPLATE;
+        $target = RedactedUrl::from(url: $url)->toString();
+        $this->reason = RedactedText::from(text: $reason)->toString();
 
-        parent::__construct(message: sprintf($template, $method->value, $url, $reason), previous: $previous);
+        parent::__construct(message: sprintf($template, $method->value, $target, $this->reason), previous: $previous);
     }
 
     /**

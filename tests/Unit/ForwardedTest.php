@@ -45,6 +45,20 @@ final class ForwardedTest extends TestCase
         self::assertSame([], $headers);
     }
 
+    #[DataProvider('oversizedLists')]
+    public function testFromWhenListIsTooLargeThenForwardedIsInvalid(string $value): void
+    {
+        /** @Given a header value above one of the limits */
+        /** @Then an exception naming the limits is raised */
+        $this->expectException(ForwardedIsInvalid::class);
+        $this->expectExceptionMessage(
+            'Forwarded header is too large. It must have at most 8192 bytes and 64 elements.'
+        );
+
+        /** @When it is read */
+        Forwarded::from(value: $value);
+    }
+
     #[DataProvider('malformedLists')]
     public function testFromWhenListIsMalformedThenForwardedIsInvalid(string $value): void
     {
@@ -68,6 +82,17 @@ final class ForwardedTest extends TestCase
 
         /** @Then it is the one at that position counted from the end */
         self::assertSame($expected, $element?->for()?->address());
+    }
+
+    #[DataProvider('largestLists')]
+    public function testFromWhenListReachesTheLimitsThenReadsEveryElement(string $value, int $expected): void
+    {
+        /** @Given a header value at one of the limits */
+        /** @When it is read */
+        $forwarded = Forwarded::from(value: $value);
+
+        /** @Then every element is carried */
+        self::assertSame($expected, $forwarded->elements()->count());
     }
 
     public function testFromMessageWhenHeaderIsAbsentThenCarriesNoElements(): void
@@ -146,6 +171,22 @@ final class ForwardedTest extends TestCase
         self::assertSame('for="192.0.2.43"', $headers->get(name: 'Forwarded'));
     }
 
+    public function testFromMessageWhenTheLinesTogetherAreTooLargeThenForwardedIsInvalid(): void
+    {
+        /** @Given a message with two lines, each one within the limits */
+        $message = new Psr17Factory()
+            ->createRequest('GET', '/')
+            ->withHeader('Forwarded', implode(',', array_fill(0, 40, 'for=_a')))
+            ->withAddedHeader('Forwarded', implode(',', array_fill(0, 40, 'for=_b')));
+
+        /** @Then an exception naming the limits is raised */
+        $this->expectException(ForwardedIsInvalid::class);
+        $this->expectExceptionMessage('Forwarded header is too large.');
+
+        /** @When the header is read from it */
+        Forwarded::fromMessage(message: $message);
+    }
+
     public static function hops(): array
     {
         return [
@@ -172,6 +213,17 @@ final class ForwardedTest extends TestCase
         ];
     }
 
+    public static function largestLists(): array
+    {
+        $template = 'a="%s"';
+
+        return [
+            '8192 bytes'                         => [sprintf($template, str_repeat('b', 8188)), 1],
+            '64 elements'                        => [implode(',', array_fill(0, 64, 'for=_a')), 64],
+            '64 elements with empty ones around' => [implode(',, ,', array_fill(0, 64, 'for=_a')), 64]
+        ];
+    }
+
     public static function malformedLists(): array
     {
         return [
@@ -181,6 +233,16 @@ final class ForwardedTest extends TestCase
             'a line feed'              => ["for=192.0.2.43\n"],
             'a line feed in quotes'    => ["a=\"b\\\nc\""],
             'a stray semicolon'        => ['for=192.0.2.43, ;']
+        ];
+    }
+
+    public static function oversizedLists(): array
+    {
+        $template = 'a="%s"';
+
+        return [
+            '8193 bytes'  => [sprintf($template, str_repeat('b', 8189))],
+            '65 elements' => [implode(',', array_fill(0, 65, 'for=_a'))]
         ];
     }
 }

@@ -15,7 +15,7 @@ final readonly class InternalResponse implements ResponseInterface
 {
     private function __construct(
         private StreamInterface $body,
-        private Code $code,
+        private ResponseStatus $status,
         private ResponseHeaders $headers,
         private ProtocolVersion $protocolVersion,
         private ?string $customReasonPhrase
@@ -26,7 +26,7 @@ final readonly class InternalResponse implements ResponseInterface
     {
         return new InternalResponse(
             body: StreamFactory::fromBody(body: $body)->write(),
-            code: $code,
+            status: ResponseStatus::from(value: $code->value),
             headers: ResponseHeaders::fromWithDefaultContentType(...$headers),
             protocolVersion: ProtocolVersion::HTTP_1_1,
             customReasonPhrase: null
@@ -37,7 +37,7 @@ final readonly class InternalResponse implements ResponseInterface
     {
         return new InternalResponse(
             body: StreamFactory::fromEmptyBody()->write(),
-            code: $code,
+            status: ResponseStatus::from(value: $code->value),
             headers: ResponseHeaders::fromWithoutDefaultContentType(...$headers),
             protocolVersion: ProtocolVersion::HTTP_1_1,
             customReasonPhrase: null
@@ -51,13 +51,7 @@ final readonly class InternalResponse implements ResponseInterface
 
     public function withBody(StreamInterface $body): MessageInterface
     {
-        return new InternalResponse(
-            body: $body,
-            code: $this->code,
-            headers: $this->headers,
-            protocolVersion: $this->protocolVersion,
-            customReasonPhrase: $this->customReasonPhrase
-        );
+        return clone($this, ['body' => $body]);
     }
 
     public function getHeader(string $name): array
@@ -77,24 +71,15 @@ final readonly class InternalResponse implements ResponseInterface
 
     public function withHeader(string $name, mixed $value): MessageInterface
     {
-        return new InternalResponse(
-            body: $this->body,
-            code: $this->code,
-            headers: $this->headers->withReplaced(name: $name, value: $value),
-            protocolVersion: $this->protocolVersion,
-            customReasonPhrase: $this->customReasonPhrase
-        );
+        return clone($this, ['headers' => $this->headers->withReplaced(name: $name, value: $value)]);
     }
 
     public function withStatus(int $code, string $reasonPhrase = ''): ResponseInterface
     {
-        return new InternalResponse(
-            body: $this->body,
-            code: Code::from($code),
-            headers: $this->headers,
-            protocolVersion: $this->protocolVersion,
-            customReasonPhrase: $reasonPhrase !== '' ? $reasonPhrase : null
-        );
+        return clone($this, [
+            'status'             => ResponseStatus::from(value: $code),
+            'customReasonPhrase' => ($reasonPhrase === '' ? null : $reasonPhrase)
+        ]);
     }
 
     public function getHeaderLine(string $name): string
@@ -104,34 +89,22 @@ final readonly class InternalResponse implements ResponseInterface
 
     public function getStatusCode(): int
     {
-        return $this->code->value;
+        return $this->status->value;
     }
 
     public function withoutHeader(string $name): MessageInterface
     {
-        return new InternalResponse(
-            body: $this->body,
-            code: $this->code,
-            headers: $this->headers->removeByName(name: $name),
-            protocolVersion: $this->protocolVersion,
-            customReasonPhrase: $this->customReasonPhrase
-        );
+        return clone($this, ['headers' => $this->headers->removeByName(name: $name)]);
     }
 
     public function getReasonPhrase(): string
     {
-        return ($this->customReasonPhrase ?? $this->code->message());
+        return ($this->customReasonPhrase ?? $this->status->reasonPhrase());
     }
 
     public function withAddedHeader(string $name, mixed $value): MessageInterface
     {
-        return new InternalResponse(
-            body: $this->body,
-            code: $this->code,
-            headers: $this->headers->withAdded(name: $name, value: $value),
-            protocolVersion: $this->protocolVersion,
-            customReasonPhrase: $this->customReasonPhrase
-        );
+        return clone($this, ['headers' => $this->headers->withAdded(name: $name, value: $value)]);
     }
 
     public function getProtocolVersion(): string
@@ -141,14 +114,6 @@ final readonly class InternalResponse implements ResponseInterface
 
     public function withProtocolVersion(string $version): MessageInterface
     {
-        $protocolVersion = ProtocolVersion::fromVersion(version: $version);
-
-        return new InternalResponse(
-            body: $this->body,
-            code: $this->code,
-            headers: $this->headers,
-            protocolVersion: $protocolVersion,
-            customReasonPhrase: $this->customReasonPhrase
-        );
+        return clone($this, ['protocolVersion' => ProtocolVersion::fromVersion(version: $version)]);
     }
 }

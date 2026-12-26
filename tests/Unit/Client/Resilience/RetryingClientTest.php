@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace Test\TinyBlocks\Http\Unit\Client\Resilience;
 
+use GuzzleHttp\Psr7\BufferStream;
+use GuzzleHttp\Psr7\NoSeekStream;
+use GuzzleHttp\Psr7\Request;
+use GuzzleHttp\Psr7\Utils;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\StreamInterface;
 use Random\Randomizer;
 use RuntimeException;
+use Test\TinyBlocks\Http\Unit\BodyReadingClient;
 use Test\TinyBlocks\Http\Unit\FixedBytesEngine;
 use Test\TinyBlocks\Http\Unit\PsrClientException;
 use Test\TinyBlocks\Http\Unit\PsrNetworkException;
@@ -88,6 +94,26 @@ final class RetryingClientTest extends TestCase
 
         /** @And the reported outcomes match the failed attempts */
         self::assertSame($expectedOutcomes, array_column($this->listener->failures(), 'outcome'));
+    }
+
+    #[DataProvider('unrewindableBodies')]
+    public function testSendRequestWhenTheBodyCannotBeRewoundThenItIsSentOnce(StreamInterface $body): void
+    {
+        /** @Given a network that reads each request body, answering a server error and then a success */
+        $network = new BodyReadingClient();
+        $network->answers(new Psr17Factory()->createResponse(503), new Psr17Factory()->createResponse());
+
+        /** @And a client with the default attempts */
+        $client = RetryingClient::create()->withClient(client: $network)->withSleeper(sleeper: $this->sleeper)->build();
+
+        /** @When a request whose body cannot be rewound is sent */
+        $response = $client->sendRequest(new Request('PUT', self::URL, [], $body));
+
+        /** @Then the server error is returned */
+        self::assertSame(503, $response->getStatusCode());
+
+        /** @And the body was sent a single time */
+        self::assertSame(['{"amount":1000}'], $network->bodies());
     }
 
     public function testSendRequestWhenConnectionFailsOnceThenRetriesAndSucceeds(): void
@@ -169,6 +195,19 @@ final class RetryingClientTest extends TestCase
             [AttemptOutcome::CONNECTION_RESET, AttemptOutcome::TIMEOUT, AttemptOutcome::TIMEOUT],
             array_column($this->listener->failures(), 'outcome')
         );
+    }
+
+    #[DataProvider('unsafeMethods')]
+    public function testSendRequestWhenTheMethodIsNotIdempotentThenRetriesItByDefault(string $method): void
+    {
+        /** @Given a network answering a server error and then a creation */
+        $this->network->answers(new Psr17Factory()->createResponse(500), new Psr17Factory()->createResponse(201));
+
+        /** @When a request with that method is sent */
+        $response = $this->client->sendRequest(new Request($method, self::URL, [], '{"amount":1000}'));
+
+        /** @Then the retry succeeds */
+        self::assertSame(201, $response->getStatusCode());
     }
 
     public function testSendRequestWhenExponentialBackoffGivenThenSleepsDoublingDelays(): void
@@ -314,6 +353,82 @@ final class RetryingClientTest extends TestCase
         self::assertThat(
             $this->sleeper->sleeps()[1],
             self::logicalAnd(self::greaterThanOrEqual(140000), self::lessThanOrEqual(260000))
+        );
+    }
+
+    public function testSendRequestWhenTheEmptyBodyCannotBeRewoundThenTheRequestIsRetried(): void
+    {
+        /** @Given a network answering a server error and then a success */
+        $this->network->answers(new Psr17Factory()->createResponse(503), new Psr17Factory()->createResponse());
+
+        /** @And an empty body that cannot be rewound */
+        $body = new NoSeekStream(Utils::streamFor(''));
+
+        /** @When a request carrying it is sent */
+        $response = $this->client->sendRequest(new Request('GET', self::URL, [], $body));
+
+        /** @Then the retry succeeds */
+        self::assertSame(200, $response->getStatusCode());
+    }
+
+    public function testSendRequestWhenARequestWithABodyIsRetriedThenItsWholeBodyIsSentAgain(): void
+    {
+        /** @Given a network that reads each request body from its current position */
+        $network = new BodyReadingClient();
+
+        /** @And it answers a server error and then a success */
+        $network->answers(new Psr17Factory()->createResponse(503), new Psr17Factory()->createResponse());
+
+        /** @And a client with the default attempts */
+        $client = RetryingClient::create()->withClient(client: $network)->withSleeper(sleeper: $this->sleeper)->build();
+
+        /** @When a request with a body is sent */
+        $client->sendRequest(new Request('PUT', self::URL, [], '{"amount":1000}'));
+
+        /** @Then both attempts sent the whole body */
+        self::assertSame(['{"amount":1000}', '{"amount":1000}'], $network->bodies());
+    }
+
+    #[DataProvider('repeatableRequests')]
+    public function testSendRequestWhenOnlyIdempotentRequestsAreRetriedThenOthersAreSentOnce(
+        string $method,
+        array $headers,
+        int $expectedAttempts
+    ): void {
+        /** @Given a network that keeps answering a server error */
+        $this->network->answers(...array_fill(0, 3, new Psr17Factory()->createResponse(503)));
+
+        /** @And a client that retries only the requests that are safe to repeat */
+        $client = RetryingClient::create()
+            ->withClient(client: $this->network)
+            ->withSleeper(sleeper: $this->sleeper)
+            ->withIdempotentRequestsOnly()
+            ->build();
+
+        /** @When a request is sent */
+        $response = $client->sendRequest(new Request($method, self::URL, $headers));
+
+        /** @Then the last response is returned */
+        self::assertSame(503, $response->getStatusCode());
+
+        /** @And the request was repeated only when it is safe to */
+        self::assertCount($expectedAttempts, $this->network->requests());
+    }
+
+    public function testSendRequestWhenTheBodyCannotBeRewoundThenTheNetworkFailureIsRethrown(): void
+    {
+        /** @Given a connection failure */
+        $failure = new PsrNetworkException('connection reset by peer');
+
+        /** @And a network that fails with it and would then succeed */
+        $this->network->answers($failure, new Psr17Factory()->createResponse());
+
+        /** @Then that failure is rethrown */
+        $this->expectExceptionObject($failure);
+
+        /** @When a request whose body cannot be rewound is sent */
+        $this->client->sendRequest(
+            new Request('PUT', self::URL, [], new NoSeekStream(Utils::streamFor('{"amount":1000}')))
         );
     }
 
@@ -474,6 +589,14 @@ final class RetryingClientTest extends TestCase
         self::assertSame([['microseconds' => 2000000, 'released' => true]], $sleeper->sleeps());
     }
 
+    public static function unsafeMethods(): array
+    {
+        return [
+            'POST method'  => ['POST'],
+            'PATCH method' => ['PATCH']
+        ];
+    }
+
     public static function retryScenarios(): array
     {
         return [
@@ -505,6 +628,32 @@ final class RetryingClientTest extends TestCase
                 ],
                 'expectedStatusCode' => 503
             ]
+        ];
+    }
+
+    public static function repeatableRequests(): array
+    {
+        return [
+            'GET method'                         => ['GET', [], 3],
+            'PUT method'                         => ['PUT', [], 3],
+            'POST method'                        => ['POST', [], 1],
+            'PATCH method'                       => ['PATCH', [], 1],
+            'DELETE method'                      => ['DELETE', [], 3],
+            'method without a case'              => ['PURGE', [], 1],
+            'POST with an idempotency key'       => ['POST', ['Idempotency-Key' => 'order-4211'], 3],
+            'PATCH with a lowercase header name' => ['PATCH', ['idempotency-key' => 'order-4211'], 3],
+            'POST with an empty idempotency key' => ['POST', ['Idempotency-Key' => ''], 1]
+        ];
+    }
+
+    public static function unrewindableBodies(): array
+    {
+        $buffered = new BufferStream();
+        $buffered->write('{"amount":1000}');
+
+        return [
+            'body of a known size'            => [new NoSeekStream(Utils::streamFor('{"amount":1000}'))],
+            'body whose size falls when read' => [$buffered]
         ];
     }
 }

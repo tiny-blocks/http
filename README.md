@@ -87,6 +87,19 @@ $name = $decoded->body()->get(key: 'name')->toString();
 $amount = $decoded->body()->get(key: 'amount')->toFloat();
 ```
 
+The `Content-Type` of the request decides how the body is decoded:
+
+| `Content-Type`                      | Body                                                                                         |
+|-------------------------------------|----------------------------------------------------------------------------------------------|
+| `application/x-www-form-urlencoded` | The fields the PSR-7 request already parsed, or its raw content decoded when there are none. |
+| `multipart/form-data`               | The fields the PSR-7 request already parsed.                                                 |
+| Any other, or none                  | JSON. When the raw body is empty, the parsed body of the PSR-7 request.                      |
+
+A JSON object or array is read as JSON even when the client declares it as a form, as `curl -d` does by default. A body
+that cannot be decoded gives an empty `Body`. An integer above `PHP_INT_MAX` is kept as text, so `toString()`
+returns every digit, and `toInteger()` returns `0` for it rather than another number. `decode()` reads and decodes the
+body on every call, so keep the result.
+
 To pull several route parameters in one call, `only(...)` returns a map of typed `Attribute`
 instances keyed by name. A key with no matching route parameter resolves to an `Attribute`
 wrapping `null` rather than being omitted:
@@ -111,6 +124,8 @@ use TinyBlocks\Http\Server\Request;
 /** @var ServerRequestInterface $psrRequest */
 $method = Request::from(request: $psrRequest)->method();
 ```
+
+A method the enum does not name, such as `PROPFIND`, raises `MethodIsUnknown`.
 
 `Server\Request` also exposes the headers, the query parameters, and the raw body directly, without decoding the
 payload. `rawBody()` returns the exact bytes received (handy for verifying a signature) and rewinds seekable streams, so
@@ -191,6 +206,9 @@ are kept, and empty list entries are skipped. `fromMessage(...)` reads every lin
 `Forwarded::from(value: $value)` reads a single value. A request without the header gives a `Forwarded` without
 elements.
 
+Since the client writes part of the header, its size is limited: at most 8192 bytes and 64 elements over all of its
+lines. A larger one raises `ForwardedIsInvalid` before any element is read. Appending with `and(...)` is not limited.
+
 #### Creating a response
 
 Each body-carrying helper returns a PSR-7 `ResponseInterface` and defaults to `application/json`. `noContent()` is
@@ -221,6 +239,10 @@ use TinyBlocks\Http\Server\Response;
 
 Response::from(body: ['status' => 'accepted'], code: Code::ACCEPTED);
 ```
+
+The body is written as JSON, except a string, which is written as given. A value inside an array that implements
+`JsonSerializable` is written in its own form. Invalid UTF-8 is replaced by U+FFFD and the rest of the text is kept. A
+value JSON cannot represent, such as `INF` or `NAN`, raises `ResponseBodyIsNotEncodable` when the response is created.
 
 Attach additional headers via varargs of `Headerable`. On a response with a body they add to the `application/json`
 default rather than replacing it, so a response carrying a `Link` or a `Cache-Control` header still declares its media
@@ -255,6 +277,11 @@ The connection-specific headers `Connection`, `Keep-Alive`, `Proxy-Connection`, 
 case-insensitively and the `TE` value trimmed and compared case-insensitively. They describe the connection rather than
 the message, HTTP/2 (RFC 9113 section 8.2.2) and HTTP/3 (RFC 9114 section 4.2) treat a message carrying one as
 malformed, and the server that writes the response to the wire owns them.
+
+Header names are compared case-insensitively on every path, and the first spelling is kept. `withAddedHeader()` keeps
+every value it is given, a repeated one included. `withStatus()` accepts any status from 100 to 599, with an empty
+reason phrase for one the `Code` enum does not name, and raises `StatusCodeIsOutOfRange`, an
+`InvalidArgumentException`, outside that range.
 
 A response starts on protocol version `1.1`, the PSR-7 convention. `withProtocolVersion()` accepts `1.0`, `1.1`, `2`
 and `3`, stores `2.0` and `3.0` as `2` and `3`, and raises `ProtocolVersionIsUnsupported` for anything else, since an
@@ -643,6 +670,16 @@ use TinyBlocks\Http\Code;
 $code = Code::tryFrom($response->statusCode()); # Code, or null for an unnamed status
 ```
 
+`body()` is lenient: a body that is not a JSON object or array, such as an HTML error page or a truncated document,
+gives an empty `Body`. `bodyOrFail()` raises `ResponseBodyIsNotJson` for it instead, and gives an empty `Body` only
+when there is no content, as in a `204`:
+
+```php
+$charge = $response->orFail()->bodyOrFail(); # throws ResponseBodyIsNotJson when the content is not JSON
+```
+
+An integer above `PHP_INT_MAX` is kept as text, so read it with `toString()`. `toInteger()` returns `0` for it.
+
 `Headers` exposes case-insensitive lookup:
 
 ```php
@@ -677,6 +714,9 @@ $response = $http->send(
     )
 );
 ```
+
+They are added to the query the URL already carries, before its fragment: `/v1/charges?status=succeeded#list` with
+`['limit' => 50]` is sent as `/v1/charges?status=succeeded&limit=50#list`. A name in both is sent twice.
 
 To replace query parameters on an existing request, use `withQueryParameters(...)`:
 
@@ -894,6 +934,10 @@ their own, such as `maxBytes()` on `ResponseBodyTooLarge`, and `body()`, `code()
 they violated. Catch the specific class when you need to react to a particular failure mode. Order of catch branches
 matters because PHP matches the first applicable branch.
 
+Messages are safe to log. A URL in a message, or in `reason()`, is written without its user info, query and fragment,
+and a refused header, cookie or `User-Agent` value is never written. `url()` and `getRequest()` return the complete
+URL, and so may the message of the original failure of the PSR-18 client, which `getPrevious()` returns as it is.
+
 ```php
 <?php
 
@@ -947,11 +991,15 @@ try {
 | `StatusCodeIsUnnamed`         | `code()` called for a status the `Code` enum does not name. Use `statusCode()`.       |
 | `RedirectLimitExceeded`       | A response still redirects after the hops a `RedirectPolicy` allows.                  |
 | `RedirectTargetRefused`       | A redirect points at a target that is not an absolute URL over an allowed scheme.     |
-| `ForwardedIsInvalid`          | A `Forwarded` header, or a part of one, that does not follow RFC 7239.                |
+| `ForwardedIsInvalid`          | A `Forwarded` header that does not follow RFC 7239 or is above the size limits.       |
 | `RetryAfterMaximumIsNegative` | `RetryAfter::upTo(...)` called with a negative maximum.                               |
 | `ResponseStreamIsConsumed`    | `stream()` called on a streamed response after `content()` or `body()` read it whole. |
 | `ResponseStreamIsClosed`      | A streamed body not read whole, read after `close()` or a failed first read.          |
-| `ResponseBodyIsNotEncodable`  | `content()` or `stream()` of a synthesized body JSON cannot encode (INF, NAN).        |
+| `ResponseBodyIsNotEncodable`  | A server body, or a synthesized one read as raw, that JSON cannot encode (INF, NAN).  |
+| `MethodIsUnknown`             | `method()` called on a server request whose method the `Method` enum does not name.   |
+| `StatusCodeIsOutOfRange`      | `withStatus(...)` called with a status outside 100 to 599.                            |
+| `ResponseBodyIsNotJson`       | `bodyOrFail()` called on a response whose content is not a JSON object or array.      |
+| `RequestBodyIsNotEncodable`   | A request body JSON cannot encode (INF, NAN). A `JsonException` too.                  |
 
 #### Retrying failed requests
 
@@ -964,6 +1012,31 @@ exception is rethrown. The `maxAttempts` ceiling counts the first attempt, so `m
 reference to a response discarded for a retry is kept, so it is released before the wait for the next attempt, and its
 stream closes once nothing else references it. A body that a later or returned response shares stays open, because
 that response still references its stream.
+
+> [!WARNING]
+> Every method is retried by default, `POST` and `PATCH` included. A request that failed may still have been processed
+> by the server, for example when only the response was lost, so a retried `POST` can create a second charge or order.
+> Use `withIdempotentRequestsOnly()` unless every request sent through the client is safe to repeat.
+
+`withIdempotentRequestsOnly()` retries `GET`, `HEAD`, `PUT`, `DELETE`, `OPTIONS` and `TRACE`, and any request carrying
+an `Idempotency-Key` header, which the server must honor. Any other request is sent once:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use GuzzleHttp\Client;
+use TinyBlocks\Http\Client\Resilience\RetryingClient;
+
+$client = RetryingClient::create()
+    ->withClient(client: new Client(config: ['timeout' => 10, 'connect_timeout' => 5]))
+    ->withIdempotentRequestsOnly()
+    ->build();
+```
+
+The body is rewound before each new attempt. A request whose body cannot be rewound, such as one read from a
+non-seekable stream, is sent once, because the next attempt would go out with an empty body.
 
 Every failed attempt, the final one included, is reported to an optional `RetryListener` with the elapsed interval of
 the attempt (an `Elapsed` from [tiny-blocks/time](https://github.com/tiny-blocks/time)), its `AttemptOutcome`
@@ -1008,7 +1081,7 @@ final readonly class LoggingRetryListener implements RetryListener
         int $attemptNumber
     ): void {
         $this->logger->warning('http_attempt_failed', [
-            'target'         => (string)$request->getUri(),
+            'target'         => $request->getUri()->getPath(),
             'outcome'        => $outcome->value,
             'elapsed_ms'     => $elapsed->toMilliseconds(),
             'attempt_number' => $attemptNumber
@@ -1133,8 +1206,10 @@ $client = RetryingClient::create()
     ->build();
 ```
 
-An HTTP date is compared with the current time of a `WallClock`, the system clock by default. Give the policy another
-one to make the wait deterministic in tests:
+An HTTP date is compared with the current time of a `WallClock` of
+[tiny-blocks/time](https://github.com/tiny-blocks/time), the system clock by default. Give the policy another one to
+make the wait deterministic in tests. `TinyBlocks\Http\Client\Resilience\WallClock` extends that contract, so an
+implementation of either is accepted:
 
 ```php
 <?php
@@ -1142,8 +1217,8 @@ one to make the wait deterministic in tests:
 declare(strict_types=1);
 
 use TinyBlocks\Http\Client\Resilience\RetryAfter;
-use TinyBlocks\Http\Client\Resilience\WallClock;
 use TinyBlocks\Time\Instant;
+use TinyBlocks\Time\WallClock;
 
 final readonly class FixedWallClock implements WallClock
 {
@@ -1243,11 +1318,29 @@ The factory is any PSR-17 factory that creates both URIs and streams. Under the 
   Because the hops happen beneath every decorator the policy is wrapped with, this holds for a header any of them set,
   such as the token `HeaderSettingClient` sets above. A decorator applied beneath the policy sets its headers on every
   hop, so keep header-setting decorators above it.
+- every other header, and the body of a `301`, `302`, `307` or `308`, reaches the new origin. Name the headers that
+  carry a credential of your own through `withCredentialHeaders(...)`, and they are dropped with the ones above.
+- a redirect from `https` to `http` is followed, unless `withoutDowngrade()` refuses it. `httpsOnly()` refuses every
+  `http` target.
 - a redirect without a `Location` is returned as the response.
 - one redirect more than `maxHops` raises `RedirectLimitExceeded`. A target that is not an absolute `http` or `https`
-  URL, or not `https` under `httpsOnly()`, raises `RedirectTargetRefused`. Both are PSR-18 request exceptions, whose
-  `getRequest()` returns the request as it was sent, whatever its method, and `NetworkTransport` lets them through as
-  they are.
+  URL, or that `httpsOnly()` or `withoutDowngrade()` refuses, raises `RedirectTargetRefused`. Both are PSR-18 request
+  exceptions, whose `getRequest()` returns the request as it was sent, whatever its method, and `NetworkTransport`
+  lets them through as they are.
+
+An API key sent in a header of its own stays within the origin once it is named:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use TinyBlocks\Http\Client\RedirectPolicy;
+
+$policy = RedirectPolicy::upTo(maxHops: 5)
+    ->withoutDowngrade()
+    ->withCredentialHeaders('X-Api-Key', 'X-Signature');
+```
 
 Turn the automatic redirects of the PSR-18 client off (Guzzle: `'allow_redirects' => false`), so that every redirect
 reaches the policy.
@@ -1466,7 +1559,8 @@ $received = $transport->receivedRequests();
 
 Implement `Transport` to add retry, logging, circuit breaker, or any other cross-cutting concern. The decorator wraps
 any inner `Transport`. For retries at the PSR-18 client level, the library ships `RetryingClient`. See
-[Retrying failed requests](#retrying-failed-requests).
+[Retrying failed requests](#retrying-failed-requests). The example below repeats every method, `POST` included, so check
+`$request->method()->isIdempotent()` first when a request applied twice does harm.
 
 ```php
 <?php
@@ -1553,7 +1647,8 @@ control characters. Such inputs raise `MalformedPath` before the transport is in
 
 A response accepts any status. `statusCode()` returns it as an integer, `isSuccess()` and `isError()` classify it by
 range, `orFail()` raises `HttpResponseUnsuccessful` for it, and `RetryingClient` retries any `5xx`. Only `code()`
-needs a case of the enum and raises `StatusCodeIsUnnamed` for a status such as `520`.
+needs a case of the enum and raises `StatusCodeIsUnnamed` for a status such as `520`. A server response takes any
+status from 100 to 599 through `withStatus()`.
 
 ## License
 

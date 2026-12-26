@@ -9,6 +9,7 @@ use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\RequestExceptionInterface;
+use Psr\Http\Message\ResponseInterface;
 use Test\TinyBlocks\Http\Unit\BodyReadingClient;
 use Test\TinyBlocks\Http\Unit\ReleaseProbingClient;
 use Test\TinyBlocks\Http\Unit\RepeatedLinesStream;
@@ -17,6 +18,7 @@ use TinyBlocks\Http\Client\HeaderSettingClient;
 use TinyBlocks\Http\Client\RedirectPolicy;
 use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\Client\Transports\NetworkTransport;
+use TinyBlocks\Http\Exceptions\HeaderNameIsInvalid;
 use TinyBlocks\Http\Exceptions\RedirectLimitExceeded;
 use TinyBlocks\Http\Exceptions\RedirectTargetRefused;
 use TinyBlocks\Http\Http;
@@ -281,6 +283,45 @@ final class RedirectPolicyTest extends TestCase
         self::assertSame(201, $response->getStatusCode());
     }
 
+    public function testWithCredentialHeadersWhenANameIsInvalidThenHeaderNameIsInvalid(): void
+    {
+        /** @Given a policy following redirects */
+        $policy = RedirectPolicy::upTo(maxHops: 5);
+
+        /** @Then an exception telling the name is refused is raised */
+        $this->expectException(HeaderNameIsInvalid::class);
+
+        /** @When a header that cannot exist is named */
+        $policy->withCredentialHeaders('X-Api-Key', 'X Signature');
+    }
+
+    #[DataProvider('refusedDowngrades')]
+    public function testSendRequestWhenDowngradeIsRefusedThenThrowsRedirectTargetRefused(
+        string $url,
+        RedirectPolicy $policy,
+        array $locations
+    ): void {
+        /** @Given a network redirecting to each location and then succeeding */
+        $this->network->answers(...[
+            ...array_map(
+                fn(string $location): ResponseInterface => $this->factory->createResponse(302)
+                    ->withHeader('Location', $location),
+                $locations
+            ),
+            $this->factory->createResponse()
+        ]);
+
+        /** @And a client under that policy */
+        $client = $policy->applyTo(client: $this->network, factory: $this->factory);
+
+        /** @Then the http target is refused */
+        $this->expectException(RedirectTargetRefused::class);
+        $this->expectExceptionMessage('Redirect target "http://');
+
+        /** @When a request is sent */
+        $client->sendRequest($this->factory->createRequest('GET', $url));
+    }
+
     public function testSendRequestWhenHopsExceedTheLimitThenThrowsRedirectLimitExceeded(): void
     {
         /** @Given a network redirecting twice */
@@ -298,6 +339,39 @@ final class RedirectPolicyTest extends TestCase
 
         /** @When a request is sent */
         $client->sendRequest($this->factory->createRequest('GET', 'https://api.example.com/a'));
+    }
+
+    #[DataProvider('credentialHeaderOrigins')]
+    public function testSendRequestWhenCredentialHeadersNamedThenKeepsThemWithinTheOrigin(
+        string $location,
+        array $expectedHeaders
+    ): void {
+        /** @Given a network redirecting to the location and then succeeding */
+        $this->network->answers(
+            $this->factory->createResponse(307)->withHeader('Location', $location),
+            $this->factory->createResponse()
+        );
+
+        /** @And a client whose policy names two more credential headers, one at a time */
+        $client = RedirectPolicy::upTo(maxHops: 5)
+            ->withCredentialHeaders('x-api-key')
+            ->withCredentialHeaders('X-Signature')
+            ->applyTo(client: $this->network, factory: $this->factory);
+
+        /** @When a request carrying them, a standard credential and an ordinary header is sent */
+        $client->sendRequest(
+            $this->factory->createRequest('GET', 'https://api.example.com/v1/records')
+                ->withHeader('X-Trace', 'abc-123')
+                ->withHeader('X-Api-Key', 'key')
+                ->withHeader('X-Signature', 'signature')
+                ->withHeader('Authorization', 'Bearer token')
+        );
+
+        /** @Then the target received the credentials only within the origin */
+        self::assertSame(
+            $expectedHeaders,
+            array_keys($this->network->requestAt(1)->withoutHeader('Host')->getHeaders())
+        );
     }
 
     public function testSendRequestWhenHttpsOnlyAndUppercaseHttpsTargetGivenThenFollowsIt(): void
@@ -318,6 +392,26 @@ final class RedirectPolicyTest extends TestCase
 
         /** @Then the https target was requested */
         self::assertSame('https://files.example.com/records.csv', (string)$this->network->requestAt(1)->getUri());
+    }
+
+    public function testSendRequestWhenLimitExceededThenTheMessageCarriesNoSecretOfTheUrl(): void
+    {
+        /** @Given a network redirecting to a URL that carries secrets, and then again */
+        $this->network->answers(
+            $this->factory->createResponse(302)
+                ->withHeader('Location', 'https://user:SECRET@files.example.com/records?signature=SECRET'),
+            $this->factory->createResponse(302)->withHeader('Location', '/')
+        );
+
+        /** @And a client following a single redirect */
+        $client = RedirectPolicy::upTo(maxHops: 1)->applyTo(client: $this->network, factory: $this->factory);
+
+        /** @Then the exception names the URL without them */
+        $this->expectException(RedirectLimitExceeded::class);
+        $this->expectExceptionMessage('Redirect limit of 1 hops exceeded at "https://files.example.com/records".');
+
+        /** @When a request is sent */
+        $client->sendRequest($this->factory->createRequest('GET', 'https://api.example.com/v1/records'));
     }
 
     #[DataProvider('references')]
@@ -476,6 +570,25 @@ final class RedirectPolicyTest extends TestCase
         }
     }
 
+    public function testSendRequestWhenTargetRefusedThenTheMessageCarriesNoSecretOfTheTarget(): void
+    {
+        /** @Given a network redirecting to a target that is refused and carries secrets */
+        $this->network->answers(
+            $this->factory->createResponse(302)
+                ->withHeader('Location', 'ftp://user:SECRET@files.example.com/records?signature=SECRET')
+        );
+
+        /** @And a client following redirects */
+        $client = RedirectPolicy::upTo(maxHops: 5)->applyTo(client: $this->network, factory: $this->factory);
+
+        /** @Then the exception names the target without them */
+        $this->expectException(RedirectTargetRefused::class);
+        $this->expectExceptionMessage('Redirect target "ftp://files.example.com/records" is not a valid');
+
+        /** @When a request is sent */
+        $client->sendRequest($this->factory->createRequest('GET', 'https://api.example.com/v1/records'));
+    }
+
     public function testSendWhenLimitExceededThroughTheFacadeThenThrowsRedirectLimitExceeded(): void
     {
         /** @Given a network redirecting once */
@@ -564,6 +677,27 @@ final class RedirectPolicyTest extends TestCase
 
         /** @Then the target was requested with the credentials only within the origin */
         self::assertSame($expectedAuthorization, $this->network->requestAt(1)->getHeaderLine('Authorization'));
+    }
+
+    public function testSendRequestWhenDowngradeIsRefusedAndRequestIsHttpThenFollowsBothSchemes(): void
+    {
+        /** @Given a network redirecting to an http target, then to an https target, then succeeding */
+        $this->network->answers(
+            $this->factory->createResponse(302)->withHeader('Location', 'http://a.test/'),
+            $this->factory->createResponse(302)->withHeader('Location', 'https://b.test/'),
+            $this->factory->createResponse()
+        );
+
+        /** @And a client that never goes from https to http */
+        $client = RedirectPolicy::upTo(maxHops: 5)
+            ->withoutDowngrade()
+            ->applyTo(client: $this->network, factory: $this->factory);
+
+        /** @When a request over http is sent */
+        $response = $client->sendRequest($this->factory->createRequest('GET', 'http://api.example.com/v1/records'));
+
+        /** @Then both targets were followed to the final response */
+        self::assertSame(200, $response->getStatusCode());
     }
 
     public function testSendRequestWhenRedirectIsFollowedThenReleasesTheRedirectBeforeTheNextHop(): void
@@ -832,6 +966,32 @@ final class RedirectPolicyTest extends TestCase
         ];
     }
 
+    public static function refusedDowngrades(): array
+    {
+        return [
+            'https to http'                       => [
+                'url'       => 'https://api.example.com/v1/records',
+                'policy'    => RedirectPolicy::upTo(maxHops: 5)->withoutDowngrade(),
+                'locations' => ['http://api.example.com/v1/records']
+            ],
+            'http to https to http'               => [
+                'url'       => 'http://api.example.com/v1/records',
+                'policy'    => RedirectPolicy::upTo(maxHops: 5)->withoutDowngrade(),
+                'locations' => ['https://api.example.com/v1/records', 'http://api.example.com/v1/records']
+            ],
+            'http to http under https only'       => [
+                'url'       => 'http://api.example.com/v1/records',
+                'policy'    => RedirectPolicy::upTo(maxHops: 5)->httpsOnly()->withoutDowngrade(),
+                'locations' => ['http://api.example.com/v2/records']
+            ],
+            'http to http under https only after' => [
+                'url'       => 'http://api.example.com/v1/records',
+                'policy'    => RedirectPolicy::upTo(maxHops: 5)->withoutDowngrade()->httpsOnly(),
+                'locations' => ['http://api.example.com/v2/records']
+            ]
+        ];
+    }
+
     public static function unrewindableRedirects(): array
     {
         return [
@@ -840,6 +1000,14 @@ final class RedirectPolicyTest extends TestCase
             'See other answering a HEAD'          => ['status' => 303, 'method' => 'HEAD'],
             'Temporary redirect answering a POST' => ['status' => 307, 'method' => 'POST'],
             'Permanent redirect answering a PUT'  => ['status' => 308, 'method' => 'PUT']
+        ];
+    }
+
+    public static function credentialHeaderOrigins(): array
+    {
+        return [
+            'same origin'    => ['/v2/records', ['X-Trace', 'X-Api-Key', 'X-Signature', 'Authorization']],
+            'another origin' => ['https://files.example.com/records', ['X-Trace']]
         ];
     }
 }

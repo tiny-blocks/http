@@ -18,6 +18,7 @@ use TinyBlocks\Http\Client\Resilience\RetryAfter;
 use TinyBlocks\Http\Client\Resilience\RetryingClient;
 use TinyBlocks\Http\Exceptions\RetryAfterMaximumIsNegative;
 use TinyBlocks\Time\Instant;
+use TinyBlocks\Time\WallClock;
 
 final class RetryAfterTest extends TestCase
 {
@@ -177,6 +178,36 @@ final class RetryAfterTest extends TestCase
 
         /** @Then the backoff delay was slept */
         self::assertSame([250000], $this->sleeper->sleeps());
+    }
+
+    public function testSendRequestWhenAClockOfTheTimeLibraryIsGivenThenComparesWithIt(): void
+    {
+        /** @Given a clock that only implements the contract of the time library */
+        $clock = new class implements WallClock {
+            public function now(): Instant
+            {
+                return Instant::fromString(value: '2026-12-09T12:00:00+00:00');
+            }
+        };
+
+        /** @And a network announcing a date ten seconds after it and then succeeding */
+        $this->network->answers(
+            new Psr17Factory()->createResponse(503)->withHeader('Retry-After', 'Wed, 09 Dec 2026 12:00:10 GMT'),
+            new Psr17Factory()->createResponse()
+        );
+
+        /** @And a client that reads the header with that clock */
+        $client = RetryingClient::create()
+            ->withClient(client: $this->network)
+            ->withSleeper(sleeper: $this->sleeper)
+            ->withRetryAfter(retryAfter: RetryAfter::upTo(seconds: 60)->withClock(clock: $clock))
+            ->build();
+
+        /** @When a request is sent */
+        $client->sendRequest(new Psr17Factory()->createRequest('GET', 'https://api.example.com/health'));
+
+        /** @Then the wait goes until that date */
+        self::assertSame([10000000], $this->sleeper->sleeps());
     }
 
     public function testUpToWhenMaximumIsNegativeThenThrowsRetryAfterMaximumIsNegative(): void

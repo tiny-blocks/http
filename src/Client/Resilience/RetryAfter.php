@@ -9,7 +9,8 @@ use TinyBlocks\Http\Code;
 use TinyBlocks\Http\Exceptions\RetryAfterMaximumIsNegative;
 use TinyBlocks\Http\Internal\Client\Resilience\Microseconds;
 use TinyBlocks\Http\Internal\Client\Resilience\RetryAfterHeader;
-use TinyBlocks\Http\Internal\Client\Resilience\SystemWallClock;
+use TinyBlocks\Time\SystemWallClock;
+use TinyBlocks\Time\WallClock;
 
 /**
  * Policy that waits the delay a 429 or 503 response announces in its <code>Retry-After</code> header.

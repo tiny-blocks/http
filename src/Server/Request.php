@@ -6,7 +6,10 @@ namespace TinyBlocks\Http\Server;
 
 use Psr\Http\Message\ServerRequestInterface;
 use TinyBlocks\Http\Attribute;
+use TinyBlocks\Http\Exceptions\HeaderValueIsInvalid;
+use TinyBlocks\Http\Exceptions\MethodIsUnknown;
 use TinyBlocks\Http\Headers;
+use TinyBlocks\Http\Internal\HeaderValue;
 use TinyBlocks\Http\Internal\Server\Request\Decoder;
 use TinyBlocks\Http\Internal\Server\Stream\StreamFactory;
 use TinyBlocks\Http\Method;
@@ -48,6 +51,10 @@ final readonly class Request
     /**
      * Decodes the PSR-7 server request into a typed view of URI and body.
      *
+     * <p>The body is read and decoded on every call, so keep the result instead of calling this again. An
+     * <code>application/x-www-form-urlencoded</code> or <code>multipart/form-data</code> body gives its fields, and
+     * any other one is read as JSON. A JSON object or array is read as such whatever its declared type.</p>
+     *
      * @return DecodedRequest A decoded view exposing the URI and the parsed body.
      */
     public function decode(): DecodedRequest
@@ -58,22 +65,34 @@ final readonly class Request
     /**
      * Returns a single header value wrapped as a typed Attribute, or null when absent.
      *
+     * <p>Only the named header is read, so any other one the request carries, whatever its value, does not matter.</p>
+     *
      * @param string $name The header name to look up, case-insensitively.
      * @return Attribute|null The Attribute wrapping the folded value, or null when the header is absent.
+     * @throws HeaderValueIsInvalid If the value contains a forbidden control character.
      */
     public function header(string $name): ?Attribute
     {
-        return $this->headers()->attribute(name: $name);
+        if (!$this->request->hasHeader($name)) {
+            return null;
+        }
+
+        $value = HeaderValue::from(value: implode(', ', $this->request->getHeader($name)));
+
+        return Attribute::from(value: $value->toString());
     }
 
     /**
      * Returns the HTTP method as a typed enum.
      *
      * @return Method The HTTP method of the underlying PSR-7 request.
+     * @throws MethodIsUnknown If the method has no named Method case.
      */
     public function method(): Method
     {
-        return Method::from($this->request->getMethod());
+        $method = $this->request->getMethod();
+
+        return (Method::tryFrom($method) ?? throw MethodIsUnknown::for(method: $method));
     }
 
     /**

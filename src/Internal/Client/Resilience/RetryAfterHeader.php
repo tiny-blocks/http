@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Client\Resilience;
 
-use TinyBlocks\Http\Client\Resilience\WallClock;
+use TinyBlocks\Time\WallClock;
 
 final readonly class RetryAfterHeader
 {

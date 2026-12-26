@@ -14,9 +14,9 @@ final class StreamedContent implements ResponseContent
 {
     private bool $isClosed = false;
 
-    private ?Body $body = null;
-
     private ?string $content = null;
+
+    private ?BufferedContent $buffered = null;
 
     private function __construct(private readonly StreamInterface $stream, private readonly ?int $maxBytes)
     {
@@ -29,7 +29,9 @@ final class StreamedContent implements ResponseContent
 
     public function body(): Body
     {
-        return $this->body ??= BufferedContent::fromContent(content: $this->content())->body();
+        $this->buffered ??= BufferedContent::fromContent(content: $this->content());
+
+        return $this->buffered->body();
     }
 
     public function close(): void
@@ -66,5 +68,12 @@ final class StreamedContent implements ResponseContent
         }
 
         return $this->content;
+    }
+
+    public function bodyOrFail(): Body
+    {
+        $this->buffered ??= BufferedContent::fromContent(content: $this->content());
+
+        return $this->buffered->bodyOrFail();
     }
 }

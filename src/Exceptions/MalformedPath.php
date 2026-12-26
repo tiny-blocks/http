@@ -7,6 +7,7 @@ namespace TinyBlocks\Http\Exceptions;
 use RuntimeException;
 use Throwable;
 use TinyBlocks\Http\Client\Request;
+use TinyBlocks\Http\Internal\RedactedUrl;
 
 /**
  * Raised when a request path would escape the configured base URL.
@@ -21,8 +22,9 @@ final class MalformedPath extends RuntimeException implements HttpException
     private function __construct(private readonly string $path, ?Throwable $previous)
     {
         $template = MalformedPath::REASON_TEMPLATE;
+        $target = RedactedUrl::from(url: $path)->toString();
 
-        parent::__construct(message: sprintf($template, $path), previous: $previous);
+        parent::__construct(message: sprintf($template, $target), previous: $previous);
     }
 
     /**

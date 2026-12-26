@@ -24,31 +24,36 @@ final readonly class RedirectedRequest
         Code::PERMANENT_REDIRECT->value
     ];
 
-    private function __construct(private UriFactoryInterface&StreamFactoryInterface $factory, private array $schemes)
-    {
+    private function __construct(
+        private UriFactoryInterface&StreamFactoryInterface $factory,
+        private RedirectSchemes $schemes,
+        private DroppedHeaders $credentials
+    ) {
     }
 
     public static function using(
         UriFactoryInterface&StreamFactoryInterface $factory,
-        array $schemes
+        RedirectSchemes $schemes,
+        DroppedHeaders $credentials
     ): RedirectedRequest {
-        return new RedirectedRequest(factory: $factory, schemes: $schemes);
+        return new RedirectedRequest(factory: $factory, schemes: $schemes, credentials: $credentials);
     }
 
     public function after(int $status, RequestInterface $request, string $location): RequestInterface
     {
         $origin = UriReference::from(value: (string)$request->getUri());
         $target = UriReference::from(value: $location)->resolvedAgainst(base: $origin);
-        $uri = ($target->toUriOver(factory: $this->factory, schemes: $this->schemes)
+        $schemes = $this->schemes->allowedFrom(scheme: $origin->scheme());
+        $uri = ($target->toUriOver(factory: $this->factory, schemes: $schemes)
             ?? throw RedirectTargetRefused::for(target: $target->toString(), request: $request));
         $redirected = $target->isSameOriginAs(other: $origin)
             ? $request->withUri($uri)
-            : DroppedHeaders::CREDENTIALS->removedFrom(request: $request->withUri($uri));
+            : $this->credentials->removedFrom(request: $request->withUri($uri));
 
         $isSeeOther = $status === Code::SEE_OTHER->value && $request->getMethod() !== Method::HEAD->value;
 
         if ($isSeeOther) {
-            return DroppedHeaders::CONTENT->removedFrom(request: $redirected)
+            return DroppedHeaders::content()->removedFrom(request: $redirected)
                 ->withBody($this->factory->createStream())
                 ->withMethod(Method::GET->value);
         }

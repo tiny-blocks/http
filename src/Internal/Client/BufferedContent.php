@@ -8,12 +8,11 @@ use Psr\Http\Message\StreamInterface;
 use TinyBlocks\Http\Body;
 use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
 use TinyBlocks\Http\Internal\BoundedContent;
-use TinyBlocks\Http\Internal\JsonPayload;
 use TinyBlocks\Http\Internal\Server\Stream\StreamFactory;
 
 final class BufferedContent implements ResponseContent
 {
-    private ?Body $body = null;
+    private ?JsonReading $reading = null;
 
     private function __construct(private readonly ?StreamInterface $stream, private readonly string $content)
     {
@@ -39,7 +38,9 @@ final class BufferedContent implements ResponseContent
 
     public function body(): Body
     {
-        return $this->body ??= Body::fromArray(data: JsonPayload::from(content: $this->content)->toArray());
+        $this->reading ??= JsonReading::from(content: $this->content);
+
+        return $this->reading->body();
     }
 
     public function close(): void
@@ -55,5 +56,12 @@ final class BufferedContent implements ResponseContent
     public function content(): string
     {
         return $this->content;
+    }
+
+    public function bodyOrFail(): Body
+    {
+        $this->reading ??= JsonReading::from(content: $this->content);
+
+        return $this->reading->bodyOrFail();
     }
 }

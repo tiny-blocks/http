@@ -106,18 +106,7 @@ final readonly class Cookie implements Headerable
      */
     public function secure(): Cookie
     {
-        return new Cookie(
-            name: $this->name,
-            path: $this->path,
-            value: $this->value,
-            domain: $this->domain,
-            maxAge: $this->maxAge,
-            secure: true,
-            expires: $this->expires,
-            httpOnly: $this->httpOnly,
-            sameSite: $this->sameSite,
-            partitioned: $this->partitioned
-        );
+        return clone($this, ['secure' => true]);
     }
 
     public function toArray(): array
@@ -145,18 +134,7 @@ final readonly class Cookie implements Headerable
      */
     public function httpOnly(): Cookie
     {
-        return new Cookie(
-            name: $this->name,
-            path: $this->path,
-            value: $this->value,
-            domain: $this->domain,
-            maxAge: $this->maxAge,
-            secure: $this->secure,
-            expires: $this->expires,
-            httpOnly: true,
-            sameSite: $this->sameSite,
-            partitioned: $this->partitioned
-        );
+        return clone($this, ['httpOnly' => true]);
     }
 
     /**
@@ -168,18 +146,7 @@ final readonly class Cookie implements Headerable
      */
     public function withPath(string $path): Cookie
     {
-        return new Cookie(
-            name: $this->name,
-            path: CookiePath::from(value: $path)->toString(),
-            value: $this->value,
-            domain: $this->domain,
-            maxAge: $this->maxAge,
-            secure: $this->secure,
-            expires: $this->expires,
-            httpOnly: $this->httpOnly,
-            sameSite: $this->sameSite,
-            partitioned: $this->partitioned
-        );
+        return clone($this, ['path' => CookiePath::from(value: $path)->toString()]);
     }
 
     /**
@@ -191,18 +158,7 @@ final readonly class Cookie implements Headerable
      */
     public function withValue(string $value): Cookie
     {
-        return new Cookie(
-            name: $this->name,
-            path: $this->path,
-            value: CookieValue::from(value: $value),
-            domain: $this->domain,
-            maxAge: $this->maxAge,
-            secure: $this->secure,
-            expires: $this->expires,
-            httpOnly: $this->httpOnly,
-            sameSite: $this->sameSite,
-            partitioned: $this->partitioned
-        );
+        return clone($this, ['value' => CookieValue::from(value: $value)]);
     }
 
     /**
@@ -214,18 +170,7 @@ final readonly class Cookie implements Headerable
      */
     public function withDomain(string $domain): Cookie
     {
-        return new Cookie(
-            name: $this->name,
-            path: $this->path,
-            value: $this->value,
-            domain: CookieDomain::from(value: $domain)->toString(),
-            maxAge: $this->maxAge,
-            secure: $this->secure,
-            expires: $this->expires,
-            httpOnly: $this->httpOnly,
-            sameSite: $this->sameSite,
-            partitioned: $this->partitioned
-        );
+        return clone($this, ['domain' => CookieDomain::from(value: $domain)->toString()]);
     }
 
     /**
@@ -241,18 +186,7 @@ final readonly class Cookie implements Headerable
      */
     public function withMaxAge(int|MaxAge $seconds): Cookie
     {
-        return new Cookie(
-            name: $this->name,
-            path: $this->path,
-            value: $this->value,
-            domain: $this->domain,
-            maxAge: MaxAgeSeconds::of(maxAge: $seconds),
-            secure: $this->secure,
-            expires: null,
-            httpOnly: $this->httpOnly,
-            sameSite: $this->sameSite,
-            partitioned: $this->partitioned
-        );
+        return clone($this, ['maxAge' => MaxAgeSeconds::of(maxAge: $seconds), 'expires' => null]);
     }
 
     /**
@@ -262,18 +196,7 @@ final readonly class Cookie implements Headerable
      */
     public function partitioned(): Cookie
     {
-        return new Cookie(
-            name: $this->name,
-            path: $this->path,
-            value: $this->value,
-            domain: $this->domain,
-            maxAge: $this->maxAge,
-            secure: $this->secure,
-            expires: $this->expires,
-            httpOnly: $this->httpOnly,
-            sameSite: $this->sameSite,
-            partitioned: true
-        );
+        return clone($this, ['partitioned' => true]);
     }
 
     /**
@@ -289,18 +212,9 @@ final readonly class Cookie implements Headerable
      */
     public function withExpires(DateTimeInterface $expires): Cookie
     {
-        return new Cookie(
-            name: $this->name,
-            path: $this->path,
-            value: $this->value,
-            domain: $this->domain,
-            maxAge: null,
-            secure: $this->secure,
-            expires: DateTimeImmutable::createFromInterface($expires)->setTimezone(new DateTimeZone('UTC')),
-            httpOnly: $this->httpOnly,
-            sameSite: $this->sameSite,
-            partitioned: $this->partitioned
-        );
+        $expiresInUtc = DateTimeImmutable::createFromInterface($expires)->setTimezone(new DateTimeZone('UTC'));
+
+        return clone($this, ['maxAge' => null, 'expires' => $expiresInUtc]);
     }
 
     /**
@@ -317,17 +231,8 @@ final readonly class Cookie implements Headerable
      */
     public function withSameSite(SameSite $sameSite): Cookie
     {
-        return new Cookie(
-            name: $this->name,
-            path: $this->path,
-            value: $this->value,
-            domain: $this->domain,
-            maxAge: $this->maxAge,
-            secure: $sameSite === SameSite::NONE ? true : $this->secure,
-            expires: $this->expires,
-            httpOnly: $this->httpOnly,
-            sameSite: $sameSite,
-            partitioned: $this->partitioned
-        );
+        $secure = ($this->secure || $sameSite === SameSite::NONE);
+
+        return clone($this, ['secure' => $secure, 'sameSite' => $sameSite]);
     }
 }

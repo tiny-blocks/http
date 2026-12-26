@@ -10,6 +10,7 @@ use TinyBlocks\Http\Body;
 use TinyBlocks\Http\Code;
 use TinyBlocks\Http\Exceptions\HttpResponseUnsuccessful;
 use TinyBlocks\Http\Exceptions\ResponseBodyIsNotEncodable;
+use TinyBlocks\Http\Exceptions\ResponseBodyIsNotJson;
 use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
 use TinyBlocks\Http\Exceptions\ResponseStreamIsClosed;
 use TinyBlocks\Http\Exceptions\ResponseStreamIsConsumed;
@@ -149,6 +150,11 @@ final readonly class Response
     /**
      * Returns the body.
      *
+     * <p>The reading is lenient: a body that is not a JSON object or array, such as an HTML error page or a truncated
+     * document, gives an empty Body, and its text stays readable through {@see Response::content()}. Use
+     * {@see Response::bodyOrFail()} to have it refused. An integer outside the native range is read as text, with
+     * all of its digits.</p>
+     *
      * <p>On a streamed response, the first read of the body consumes the stream under the byte ceiling
      * and closes it. The content read is kept, so this method and content() can be called again.</p>
      *
@@ -271,6 +277,23 @@ final readonly class Response
     public function isSuccess(): bool
     {
         return Code::isSuccessCode(code: $this->status);
+    }
+
+    /**
+     * Returns the body, refusing one that is not a JSON object or array.
+     *
+     * <p>The strict counterpart of {@see Response::body()}, for a caller that must not take a proxy error page served
+     * as a success for an empty payload. An empty body, such as the one of a 204, gives an empty Body.</p>
+     *
+     * @return Body The parsed body of the response.
+     * @throws ResponseBodyTooLarge If the response is streamed and its body exceeds the byte ceiling.
+     * @throws ResponseBodyIsNotJson If the body is neither empty nor a JSON object or array.
+     * @throws ResponseStreamIsClosed If the response is streamed and its stream was closed before the body
+     *                                was read whole, by close() or by a first read that failed.
+     */
+    public function bodyOrFail(): Body
+    {
+        return $this->content->bodyOrFail();
     }
 
     /**

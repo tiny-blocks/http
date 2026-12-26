@@ -131,6 +131,23 @@ final class InterruptionDetectingClientTest extends TestCase
         $this->client->sendRequest($this->request);
     }
 
+    public function testSendRequestWhenTheInterruptionNamesTheUrlThenItsSecretsAreLeftOut(): void
+    {
+        /** @Given a response interrupted with a message naming the whole URL */
+        $this->network->answers(new ResponseTransferException(
+            'cURL error 18 for https://user:SECRET@api.example.com/orders?token=SECRET',
+            $this->request,
+            new Response()
+        ));
+
+        /** @Then the exception names it without the user info and the query */
+        $this->expectException(ResponseInterrupted::class);
+        $this->expectExceptionMessageMatches('~^cURL error 18 for https://api\.example\.com/orders$~D');
+
+        /** @When a request is sent */
+        $this->client->sendRequest($this->request);
+    }
+
     public static function retryableStatusesDataProvider(): array
     {
         return [

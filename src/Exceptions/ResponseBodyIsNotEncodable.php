@@ -8,10 +8,10 @@ use JsonException;
 use RuntimeException;
 
 /**
- * Raised when the body of a synthesized response cannot be encoded as JSON, such as one carrying INF or NAN.
+ * Raised when the body of a response cannot be encoded as JSON, such as one carrying INF or NAN.
  *
- * <p>The body is encoded only when its raw content or its stream is asked for. The decoded body stays
- * readable through <code>body()</code>.</p>
+ * <p>A server response encodes its body when it is created. A synthesized client response encodes it only when its
+ * raw content or its stream is asked for, and the decoded body stays readable through <code>body()</code>.</p>
  */
 final class ResponseBodyIsNotEncodable extends RuntimeException implements HttpException
 {

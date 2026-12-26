@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Test\TinyBlocks\Http\Unit\Client;
 
 use Nyholm\Psr7\Factory\Psr17Factory;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\StreamInterface;
 use Test\TinyBlocks\Http\Unit\ChunkedStream;
@@ -12,6 +13,7 @@ use TinyBlocks\Http\Client\Response;
 use TinyBlocks\Http\Code;
 use TinyBlocks\Http\Exceptions\HttpResponseUnsuccessful;
 use TinyBlocks\Http\Exceptions\ResponseBodyIsNotEncodable;
+use TinyBlocks\Http\Exceptions\ResponseBodyIsNotJson;
 use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
 use TinyBlocks\Http\Exceptions\ResponseStreamIsClosed;
 use TinyBlocks\Http\Exceptions\ResponseStreamIsConsumed;
@@ -315,6 +317,21 @@ final class ResponseContentTest extends TestCase
         self::assertSame($psrResponse, $response->raw());
     }
 
+    #[DataProvider('readableResponses')]
+    public function testBodyOrFailWhenBodyIsReadableThenReturnsTheSameBody(array $expected, Response $response): void
+    {
+        /** @Given a response whose body can be read */
+        /** @When the strict body is read */
+        $body = $response->bodyOrFail();
+
+        /** @Then it is decoded */
+        self::assertSame($expected, $body->toArray());
+
+        /** @And it is the one every later reading returns */
+        self::assertSame($body, $response->body());
+        self::assertSame($body, $response->bodyOrFail());
+    }
+
     public function testStreamWhenSynthesizedWithContentThenReadsThePayload(): void
     {
         /** @Given a synthesized response carrying a CSV payload */
@@ -362,6 +379,22 @@ final class ResponseContentTest extends TestCase
             /** @Then the exception carries the body already read */
             self::assertSame($body, $failure->body());
         }
+    }
+
+    public function testBodyWhenAnIntegerIsAboveTheNativeRangeThenKeepsItsDigits(): void
+    {
+        /** @Given a response with an integer above the native range */
+        $response = Response::withContent(
+            code: Code::OK,
+            content: '{"id":18446744073709551615}',
+            headers: Headers::empty()
+        );
+
+        /** @When the integer is read */
+        $id = $response->body()->get(key: 'id');
+
+        /** @Then its text keeps every digit */
+        self::assertSame('18446744073709551615', $id->toString());
     }
 
     public function testContentWhenStreamedAndReadTwiceThenReturnsTheSameContent(): void
@@ -418,6 +451,23 @@ final class ResponseContentTest extends TestCase
 
         /** @Then the body decodes the content already read */
         self::assertSame(['name' => 'Hydra'], $body->toArray());
+    }
+
+    #[DataProvider('contentsThatAreNotJson')]
+    public function testBodyOrFailWhenContentIsNotJsonThenThrowsResponseBodyIsNotJson(string $content): void
+    {
+        /** @Given a response whose body is not a JSON object or array */
+        $response = Response::withContent(code: Code::OK, content: $content, headers: Headers::empty());
+
+        /** @And its lenient body was already read */
+        $response->body();
+
+        /** @Then an exception that does not carry the body is raised */
+        $this->expectException(ResponseBodyIsNotJson::class);
+        $this->expectExceptionMessage('Response body is not a JSON object or array.');
+
+        /** @When the strict body is read */
+        $response->bodyOrFail();
     }
 
     public function testStreamWhenStreamedContentWasReadThenThrowsResponseStreamIsConsumed(): void
@@ -514,5 +564,28 @@ final class ResponseContentTest extends TestCase
 
         /** @When reading the raw content */
         $response->content();
+    }
+
+    public static function readableResponses(): array
+    {
+        $factory = new Psr17Factory();
+        $message = $factory->createResponse();
+        $json = $factory->createResponse()->withBody($factory->createStream('{"id":1}'));
+
+        return [
+            'empty'       => [[], Response::from(response: $message)],
+            'buffered'    => [['id' => 1], Response::from(response: $json)],
+            'streamed'    => [['id' => 1], Response::streamed(response: $json)],
+            'synthesized' => [['id' => 1], Response::with(code: Code::OK, body: ['id' => 1])]
+        ];
+    }
+
+    public static function contentsThatAreNotJson(): array
+    {
+        return [
+            'an HTML page'         => ['<html>Bad Gateway</html>'],
+            'a scalar document'    => ['"ok"'],
+            'a truncated document' => ['{"id":1,"name":"Hyd']
+        ];
     }
 }

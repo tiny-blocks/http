@@ -27,12 +27,21 @@ final class Url
             ? $path
             : sprintf($joinTemplate, rtrim($baseUrl, '/'), ltrim($path, '/'));
 
-        if (is_null($queryParameters) || $queryParameters === []) {
+        $query = http_build_query(($queryParameters ?? []), '', '&', PHP_QUERY_RFC3986);
+
+        if ($query === '') {
             return $absolute;
         }
 
-        $queryTemplate = '%s?%s';
+        $fragmentAt = strcspn($absolute, '#');
+        $target = substr($absolute, 0, $fragmentAt);
+        $separator = match (true) {
+            !str_contains($target, '?')                     => '?',
+            in_array(substr($target, -1), ['?', '&'], true) => '',
+            default                                         => '&'
+        };
+        $queryTemplate = '%s%s%s%s';
 
-        return sprintf($queryTemplate, $absolute, http_build_query($queryParameters, '', '&', PHP_QUERY_RFC3986));
+        return sprintf($queryTemplate, $target, $separator, $query, substr($absolute, $fragmentAt));
     }
 }
