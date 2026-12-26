@@ -458,7 +458,7 @@ Server\Response::ok(['ok' => true], $lasting)->getHeaderLine('Set-Cookie');
 | `withDomain(domain:)`     | Sent to this domain and its subdomains.                                                                    |
 | `withMaxAge(seconds:)`    | Lasts this time. Replaces `withExpires`.                                                                   |
 | `withExpires(expires:)`   | Lasts until this date. Replaces `withMaxAge`.                                                              |
-| `partitioned()`           | Kept apart for each site that embeds yours. Browsers accept it only with `secure()`.                       |
+| `partitioned()`           | Kept apart for each site that embeds yours. Also turns `secure()` on.                                      |
 | `withValue(value:)`       | Replaces the value.                                                                                        |
 
 Raises `InvalidArgumentException` when the name, the value, the path, or the domain has a character that is not allowed,
