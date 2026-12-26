@@ -30,7 +30,7 @@ final readonly class ResponseCacheDirectives
     {
         $seconds = MaxAgeSeconds::of(maxAge: $maxAgeInWholeSeconds);
 
-        return new ResponseCacheDirectives(value: Directives::MAX_AGE->toHeaderValue(value: $seconds));
+        return new ResponseCacheDirectives(value: Directives::MAX_AGE->withSeconds(seconds: $seconds));
     }
 
     /**
@@ -65,10 +65,10 @@ final readonly class ResponseCacheDirectives
     }
 
     /**
-     * Builds a ResponseCacheDirectives with the <code>stale-if-error</code> directive.
+     * Builds a ResponseCacheDirectives with the <code>stale-if-error</code> directive without its seconds.
      *
-     * @return ResponseCacheDirectives A directive that allows caches to serve a stale response when an error
-     *                                 is encountered.
+     * @return ResponseCacheDirectives A directive that caches may ignore, because it is incomplete.
+     * @deprecated RFC 5861 requires the number of seconds. Use {@see ResponseCacheDirectives::staleIfErrorFor()}.
      */
     public static function staleIfError(): ResponseCacheDirectives
     {
@@ -93,6 +93,22 @@ final readonly class ResponseCacheDirectives
     public static function proxyRevalidate(): ResponseCacheDirectives
     {
         return new ResponseCacheDirectives(value: Directives::PROXY_REVALIDATE->toHeaderValue());
+    }
+
+    /**
+     * Builds a ResponseCacheDirectives with the <code>stale-if-error</code> directive.
+     *
+     * @param int|MaxAge $seconds The time a response may still be served after it becomes stale, in whole seconds
+     *                            or as a named MaxAge lifetime.
+     * @return ResponseCacheDirectives A directive that allows caches to serve a stale response for at most the given
+     *                                 number of seconds when the origin fails.
+     * @see https://www.rfc-editor.org/rfc/rfc5861#section-4
+     */
+    public static function staleIfErrorFor(int|MaxAge $seconds): ResponseCacheDirectives
+    {
+        $period = MaxAgeSeconds::of(maxAge: $seconds);
+
+        return new ResponseCacheDirectives(value: Directives::STALE_IF_ERROR->withSeconds(seconds: $period));
     }
 
     /**

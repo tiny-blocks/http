@@ -14,13 +14,15 @@ enum Directives: string
     case MUST_REVALIDATE = 'must-revalidate';
     case PROXY_REVALIDATE = 'proxy-revalidate';
 
-    public function toHeaderValue(?int $value = null): string
+    public function withSeconds(int $seconds): string
     {
         $template = '%s=%d';
 
-        return match ($this) {
-            Directives::MAX_AGE => sprintf($template, $this->value, $value),
-            default             => $this->value
-        };
+        return sprintf($template, $this->value, $seconds);
+    }
+
+    public function toHeaderValue(): string
+    {
+        return $this->value;
     }
 }
