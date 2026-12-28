@@ -22,71 +22,71 @@ final class Response implements Responses
 
     public static function ok(mixed $body, Headerable ...$headers): ResponseInterface
     {
-        return InternalResponse::createWithBody($body, Code::OK, ...$headers);
+        return InternalResponse::from($body, Code::OK, ...$headers);
     }
 
     public static function from(mixed $body, Code $code, Headerable ...$headers): ResponseInterface
     {
-        return InternalResponse::createWithBody($body, $code, ...$headers);
+        return InternalResponse::from($body, $code, ...$headers);
     }
 
     public static function created(mixed $body, Headerable ...$headers): ResponseInterface
     {
-        return InternalResponse::createWithBody($body, Code::CREATED, ...$headers);
+        return InternalResponse::from($body, Code::CREATED, ...$headers);
     }
 
     public static function accepted(mixed $body, Headerable ...$headers): ResponseInterface
     {
-        return InternalResponse::createWithBody($body, Code::ACCEPTED, ...$headers);
+        return InternalResponse::from($body, Code::ACCEPTED, ...$headers);
     }
 
     public static function conflict(mixed $body, Headerable ...$headers): ResponseInterface
     {
-        return InternalResponse::createWithBody($body, Code::CONFLICT, ...$headers);
+        return InternalResponse::from($body, Code::CONFLICT, ...$headers);
     }
 
     public static function notFound(mixed $body, Headerable ...$headers): ResponseInterface
     {
-        return InternalResponse::createWithBody($body, Code::NOT_FOUND, ...$headers);
+        return InternalResponse::from($body, Code::NOT_FOUND, ...$headers);
     }
 
     public static function forbidden(mixed $body, Headerable ...$headers): ResponseInterface
     {
-        return InternalResponse::createWithBody($body, Code::FORBIDDEN, ...$headers);
+        return InternalResponse::from($body, Code::FORBIDDEN, ...$headers);
     }
 
     public static function noContent(Headerable ...$headers): ResponseInterface
     {
-        return InternalResponse::createWithoutBody(Code::NO_CONTENT, ...$headers);
+        return InternalResponse::from(null, Code::NO_CONTENT, ...$headers);
     }
 
     public static function badGateway(mixed $body, Headerable ...$headers): ResponseInterface
     {
-        return InternalResponse::createWithBody($body, Code::BAD_GATEWAY, ...$headers);
+        return InternalResponse::from($body, Code::BAD_GATEWAY, ...$headers);
     }
 
     public static function badRequest(mixed $body, Headerable ...$headers): ResponseInterface
     {
-        return InternalResponse::createWithBody($body, Code::BAD_REQUEST, ...$headers);
+        return InternalResponse::from($body, Code::BAD_REQUEST, ...$headers);
     }
 
     public static function unauthorized(mixed $body, Headerable ...$headers): ResponseInterface
     {
-        return InternalResponse::createWithBody($body, Code::UNAUTHORIZED, ...$headers);
+        return InternalResponse::from($body, Code::UNAUTHORIZED, ...$headers);
     }
 
     public static function serviceUnavailable(mixed $body, Headerable ...$headers): ResponseInterface
     {
-        return InternalResponse::createWithBody($body, Code::SERVICE_UNAVAILABLE, ...$headers);
+        return InternalResponse::from($body, Code::SERVICE_UNAVAILABLE, ...$headers);
     }
 
     public static function internalServerError(mixed $body, Headerable ...$headers): ResponseInterface
     {
-        return InternalResponse::createWithBody($body, Code::INTERNAL_SERVER_ERROR, ...$headers);
+        return InternalResponse::from($body, Code::INTERNAL_SERVER_ERROR, ...$headers);
     }
 
     public static function unprocessableEntity(mixed $body, Headerable ...$headers): ResponseInterface
     {
-        return InternalResponse::createWithBody($body, Code::UNPROCESSABLE_ENTITY, ...$headers);
+        return InternalResponse::from($body, Code::UNPROCESSABLE_ENTITY, ...$headers);
     }
 }

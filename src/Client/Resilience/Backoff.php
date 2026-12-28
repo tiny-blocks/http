@@ -17,7 +17,7 @@ interface Backoff
      * Returns the delay applied before the next attempt, in microseconds.
      *
      * @param int $attempt The number of the attempt that has just failed, starting at one.
-     * @return int The delay applied before the next attempt, in microseconds.
+     * @return int The delay applied before the next attempt, in microseconds. A negative one waits nothing.
      */
     public function delayFor(int $attempt): int;
 }

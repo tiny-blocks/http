@@ -4,23 +4,35 @@ declare(strict_types=1);
 
 namespace Test\TinyBlocks\Http\Unit\Server;
 
+use Closure;
+use LogicException;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\StreamInterface;
 use ReflectionClass;
 use RuntimeException;
+use stdClass;
 use Test\TinyBlocks\Http\Models\Amount;
+use Test\TinyBlocks\Http\Models\Charge;
 use Test\TinyBlocks\Http\Models\Color;
 use Test\TinyBlocks\Http\Models\Currency;
+use Test\TinyBlocks\Http\Models\Draft;
 use Test\TinyBlocks\Http\Models\Dragon;
+use Test\TinyBlocks\Http\Models\Fee;
+use Test\TinyBlocks\Http\Models\Fees;
 use Test\TinyBlocks\Http\Models\Order;
 use Test\TinyBlocks\Http\Models\Product;
 use Test\TinyBlocks\Http\Models\Products;
+use Test\TinyBlocks\Http\Models\Receipt;
+use Test\TinyBlocks\Http\Models\Reference;
 use Test\TinyBlocks\Http\Models\Status;
 use TinyBlocks\Http\Charset;
 use TinyBlocks\Http\Code;
 use TinyBlocks\Http\ContentType;
 use TinyBlocks\Http\Exceptions\BodyTypeIsUnsupported;
+use TinyBlocks\Http\Exceptions\HttpException;
 use TinyBlocks\Http\Exceptions\ResponseBodyIsNotEncodable;
 use TinyBlocks\Http\Exceptions\StatusCodeIsOutOfRange;
 use TinyBlocks\Http\Link;
@@ -30,6 +42,18 @@ use TinyBlocks\Time\Instant;
 
 final class ResponseTest extends TestCase
 {
+    public function testGetBodyWhenEmptyThenIsAtEof(): void
+    {
+        /** @Given a response without a body */
+        $stream = Response::noContent()->getBody();
+
+        /** @When inspecting EOF before reading */
+        $eof = $stream->eof();
+
+        /** @Then there is nothing to read */
+        self::assertTrue($eof);
+    }
+
     public function testGetBodyWhenDetachedThenSizeIsNull(): void
     {
         /** @Given a response with a body */
@@ -78,7 +102,7 @@ final class ResponseTest extends TestCase
         self::assertFalse($stream->isWritable());
     }
 
-    public function testGetBodyWhenClosedThenEofReturnsFalse(): void
+    public function testGetBodyWhenClosedThenEofReturnsTrue(): void
     {
         /** @Given a response with a body */
         $stream = Response::ok(body: ['name' => 'Hydra'])->getBody();
@@ -86,8 +110,8 @@ final class ResponseTest extends TestCase
         /** @When the stream is closed */
         $stream->close();
 
-        /** @Then the detached stream reports it has not reached EOF */
-        self::assertFalse($stream->eof());
+        /** @Then nothing is left to read */
+        self::assertTrue($stream->eof());
     }
 
     public function testGetBodyWhenClosedThenReportsNullSize(): void
@@ -100,6 +124,18 @@ final class ResponseTest extends TestCase
 
         /** @Then the stream reports null size */
         self::assertNull($stream->getSize());
+    }
+
+    public function testGetBodyWhenDetachedThenEofReturnsTrue(): void
+    {
+        /** @Given a response with a body */
+        $stream = Response::ok(body: ['name' => 'Hydra'])->getBody();
+
+        /** @When detaching the underlying resource */
+        $stream->detach();
+
+        /** @Then nothing is left to read */
+        self::assertTrue($stream->eof());
     }
 
     public function testGetBodyWhenInvokedThenStreamIsReadable(): void
@@ -136,6 +172,74 @@ final class ResponseTest extends TestCase
 
         /** @Then the stream is writable */
         self::assertTrue($isWritable);
+    }
+
+    public function testGetBodyWhenDetachedTwiceThenReturnsNull(): void
+    {
+        /** @Given a response with a body */
+        $stream = Response::ok(body: ['name' => 'Hydra'])->getBody();
+
+        /** @And its resource already detached */
+        $stream->detach();
+
+        /** @When detaching it again */
+        $resource = $stream->detach();
+
+        /** @Then there is no resource left */
+        self::assertNull($resource);
+    }
+
+    #[DataProvider('acceptedSeeks')]
+    public function testGetBodyWhenSeekedThenMovesToThePosition(int $offset, int $whence, int $expected): void
+    {
+        /** @Given a response with a body of ten bytes */
+        $stream = Response::ok(body: 'Drakengard')->getBody();
+
+        /** @And its first four bytes read */
+        $stream->read(4);
+
+        /** @When seeking */
+        $stream->seek($offset, $whence);
+
+        /** @Then the position is the one asked */
+        self::assertSame($expected, $stream->tell());
+    }
+
+    #[DataProvider('writes')]
+    public function testGetBodyWhenWrittenThenHoldsTheNewContent(
+        int $position,
+        string $written,
+        string $expected,
+        int $expectedPosition
+    ): void {
+        /** @Given a response with a body */
+        $stream = Response::ok(body: 'Hydra')->getBody();
+
+        /** @And its position moved */
+        $stream->seek($position);
+
+        /** @When writing */
+        $length = $stream->write($written);
+
+        /** @Then the number of bytes written is returned */
+        self::assertSame(strlen($written), $length);
+
+        /** @And the position follows them */
+        self::assertSame($expectedPosition, $stream->tell());
+
+        /** @And the content has them */
+        self::assertSame($expected, (string)$stream);
+    }
+
+    #[DataProvider('jsonDeclaringBodies')]
+    public function testOkWhenTheBodyDeclaresItsJsonThenWritesIt(mixed $body, string $expected): void
+    {
+        /** @Given a body that declares its JSON */
+        /** @When a response is created with it */
+        $response = Response::ok(body: $body);
+
+        /** @Then the declared JSON is written */
+        self::assertSame($expected, (string)$response->getBody());
     }
 
     public function testGetBodyWhenDetachedThenIsNoLongerReadable(): void
@@ -177,6 +281,24 @@ final class ResponseTest extends TestCase
         self::assertTrue($stream->eof());
     }
 
+    public function testGetBodyWhenSeekedPastTheEndThenReadsNothing(): void
+    {
+        /** @Given a response with a body */
+        $stream = Response::ok(body: 'Hydra')->getBody();
+
+        /** @And its position past the end */
+        $stream->seek(8);
+
+        /** @When reading */
+        $chunk = $stream->read(4);
+
+        /** @Then there is nothing to read */
+        self::assertSame('', $chunk);
+
+        /** @And the position is kept */
+        self::assertSame(8, $stream->tell());
+    }
+
     public function testGetBodyWhenClosedTwiceThenSecondCloseIsANoOp(): void
     {
         /** @Given a response with a body */
@@ -202,6 +324,19 @@ final class ResponseTest extends TestCase
 
         /** @Then the caller wins and no second media type is appended */
         self::assertSame(['text/plain; charset=utf-8'], $actual->getHeader('Content-Type'));
+    }
+
+    public function testWithStatusWhenTheResponseHasABodyThenKeepsIt(): void
+    {
+        /** @Given a response with a body */
+        $response = Response::ok(body: ['id' => 1]);
+
+        /** @When its status becomes one without content */
+        $updated = $response->withStatus(304);
+
+        /** @Then the body and the headers are the ones it had */
+        self::assertSame('{"id":1}', (string)$updated->getBody());
+        self::assertSame($response->getHeaders(), $updated->getHeaders());
     }
 
     public function testGetBodyWhenSeekedToOffsetThenTellMatchesOffset(): void
@@ -264,6 +399,38 @@ final class ResponseTest extends TestCase
         self::assertSame(['Content-Type' => ['application/json; charset=utf-8']], $actual->getHeaders());
     }
 
+    #[DataProvider('statusesWithoutContent')]
+    public function testFromWhenTheStatusCannotHaveContentThenWritesNone(Code $code): void
+    {
+        /** @Given a status whose responses cannot have content */
+
+        /** @When a response is created with a body for it */
+        $response = Response::from(body: ['id' => 1], code: $code);
+
+        /** @Then the body is empty */
+        self::assertSame('', (string)$response->getBody());
+        self::assertSame($code->value, $response->getStatusCode());
+
+        /** @And no media type is announced */
+        self::assertSame([], $response->getHeaders());
+    }
+
+    #[DataProvider('readingsOfAClosedStream')]
+    public function testGetBodyWhenClosedThenTheFailureIsAnHttpException(Closure $reading): void
+    {
+        /** @Given the stream of a response */
+        $stream = Response::ok(body: ['id' => 1])->getBody();
+
+        /** @And the stream is closed */
+        $stream->close();
+
+        /** @Then the failure is one of the library */
+        $this->expectException(HttpException::class);
+
+        /** @When the stream is used */
+        $reading($stream);
+    }
+
     public function testGetBodyWhenClosedThenWriteRaisesNonWritableError(): void
     {
         /** @Given a response with a body */
@@ -316,6 +483,17 @@ final class ResponseTest extends TestCase
         self::assertSame(strlen('{"name":"Hydra"}'), $size);
     }
 
+    #[DataProvider('arraysWithObjects')]
+    public function testOkWhenAnArrayCarriesObjectsThenNoneLosesItsState(array $body, string $expected): void
+    {
+        /** @Given an array carrying objects */
+        /** @When a response is created with it */
+        $response = Response::ok(body: $body);
+
+        /** @Then each object is written with what it shows or declares */
+        self::assertSame($expected, (string)$response->getBody());
+    }
+
     public function testGetBodyWhenReadInChunksThenReturnsContentSegments(): void
     {
         /** @Given a response with a body */
@@ -326,6 +504,106 @@ final class ResponseTest extends TestCase
 
         /** @Then the chunk matches the leading bytes of the encoded payload */
         self::assertSame('{"na', $chunk);
+    }
+
+    public function testFromWhenAContentTypeIsGivenForNoContentThenKeepsIt(): void
+    {
+        /** @Given a media type for a revalidated page */
+        $contentType = ContentType::textHtml();
+
+        /** @When a response without content is created with it */
+        $response = Response::from(null, Code::NOT_MODIFIED, $contentType);
+
+        /** @Then the given type is announced */
+        self::assertSame(['Content-Type' => ['text/html']], $response->getHeaders());
+    }
+
+    public function testGetBodyWhenDetachedThenTheResourceKeepsThePosition(): void
+    {
+        /** @Given a response with a body */
+        $stream = Response::ok(body: 'Drakengard')->getBody();
+
+        /** @And its first six bytes read */
+        $stream->read(6);
+
+        /** @When detaching the resource */
+        $resource = $stream->detach();
+
+        /** @Then the resource gives the rest of the body */
+        self::assertSame('gard', stream_get_contents($resource));
+
+        /** @And the whole body from the start */
+        self::assertSame('Drakengard', stream_get_contents($resource, null, 0));
+    }
+
+    public function testGetBodyWhenPartlyReadThenGetContentsReturnsTheRest(): void
+    {
+        /** @Given a response with a body */
+        $stream = Response::ok(body: 'Drakengard')->getBody();
+
+        /** @And its first six bytes read */
+        $stream->read(6);
+
+        /** @When reading the contents */
+        $contents = $stream->getContents();
+
+        /** @Then the rest of the body is returned */
+        self::assertSame('gard', $contents);
+
+        /** @And the position is at the end */
+        self::assertSame(10, $stream->tell());
+    }
+
+    public function testGetBodyWhenTheResponseIsSerializedThenKeepsTheBody(): void
+    {
+        /** @Given a response with a body */
+        $response = Response::ok(body: ['name' => 'Hydra']);
+
+        /** @And its first byte read */
+        $response->getBody()->read(1);
+
+        /** @When the response is serialized and restored */
+        $restored = unserialize(serialize($response));
+
+        /** @Then it is a response again */
+        self::assertInstanceOf(ResponseInterface::class, $restored);
+
+        /** @And the position is the same */
+        self::assertSame(1, $restored->getBody()->tell());
+
+        /** @And the body too */
+        self::assertSame('{"name":"Hydra"}', (string)$restored->getBody());
+    }
+
+    public function testOkWhenTheBodyCarriesADeepObjectThenItKeepsItsState(): void
+    {
+        /** @Given a body nested 64 levels above an object */
+        $body = array_reduce(
+            range(1, 64),
+            static fn(mixed $nested): array => [$nested],
+            new Fee(cents: 5)
+        );
+
+        /** @When a response is created with it */
+        $response = Response::ok(body: $body);
+
+        /** @Then the object is written with its state */
+        self::assertStringContainsString('[{"cents":5}]', (string)$response->getBody());
+    }
+
+    public function testConstructWhenFacadeIsStaticThenForbidsInstantiation(): void
+    {
+        /** @Given the reflection of the public Response façade */
+        $reflection = new ReflectionClass(Response::class);
+
+        /** @And the constructor reflected from that class */
+        $constructor = $reflection->getMethod('__construct');
+
+        /** @When invoking the empty private constructor on a bare instance */
+        $constructor->invoke($reflection->newInstanceWithoutConstructor());
+
+        /** @Then the constructor is private to prevent direct instantiation */
+        self::assertTrue($constructor->isPrivate());
     }
 
     public function testGetBodyWhenClosedThenTellRaisesMissingResourceError(): void
@@ -354,6 +632,18 @@ final class ResponseTest extends TestCase
 
         /** @Then EOF is not yet reached */
         self::assertFalse($eof);
+    }
+
+    #[DataProvider('resources')]
+    public function testOkWhenAResourceGivenThenThrowsBodyTypeIsUnsupported(mixed $body, string $message): void
+    {
+        /** @Given a resource, which has no JSON */
+        /** @Then an exception naming the type is raised */
+        $this->expectException(BodyTypeIsUnsupported::class);
+        $this->expectExceptionMessage($message);
+
+        /** @When creating a response with it */
+        Response::ok(body: $body);
     }
 
     public function testCreatedWhenBodyGivenThenReturnsResponseWithStatus201(): void
@@ -490,6 +780,28 @@ final class ResponseTest extends TestCase
 
         /** @When asking for the full contents */
         $stream->getContents();
+    }
+
+    public function testGetBodyWhenMetadataRequestedThenDescribesAMemoryStream(): void
+    {
+        /** @Given a response with a body */
+        $stream = Response::ok(body: 'Hydra')->getBody();
+
+        /** @When asking for the full metadata map */
+        $metadata = $stream->getMetadata();
+
+        /** @Then it is the one of a stream in memory */
+        self::assertSame([
+            'timed_out'    => false,
+            'blocked'      => true,
+            'eof'          => false,
+            'wrapper_type' => 'PHP',
+            'stream_type'  => 'MEMORY',
+            'mode'         => 'w+b',
+            'unread_bytes' => 0,
+            'seekable'     => true,
+            'uri'          => 'php://memory'
+        ], $metadata);
     }
 
     public function testGetBodyWhenMetadataRequestedWithoutKeyThenReturnsArray(): void
@@ -689,19 +1001,24 @@ final class ResponseTest extends TestCase
         self::assertSame([], $metadata);
     }
 
-    public function testResponseFacadeForbidsInstantiationThroughAPrivateConstructor(): void
-    {
-        /** @Given the reflection of the public Response façade */
-        $reflection = new ReflectionClass(Response::class);
+    #[DataProvider('refusedSeeks')]
+    public function testGetBodyWhenSeekedOutsideTheStreamThenRaisesNonSeekableError(
+        int $offset,
+        int $whence,
+        string $message
+    ): void {
+        /** @Given a response with a body of ten bytes */
+        $stream = Response::ok(body: 'Drakengard')->getBody();
 
-        /** @And the constructor reflected from that class */
-        $constructor = $reflection->getMethod('__construct');
+        /** @And its first four bytes read */
+        $stream->read(4);
 
-        /** @When invoking the empty private constructor on a bare instance */
-        $constructor->invoke($reflection->newInstanceWithoutConstructor());
+        /** @Then a non-seekable error naming the position is raised */
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage($message);
 
-        /** @Then the constructor is private to prevent direct instantiation */
-        self::assertTrue($constructor->isPrivate());
+        /** @When seeking to a position that cannot exist */
+        $stream->seek($offset, $whence);
     }
 
     public function testOkWhenAnArrayCarriesASerializableValueThenItsOwnFormIsWritten(): void
@@ -728,6 +1045,20 @@ final class ResponseTest extends TestCase
         Response::ok(body: $body);
     }
 
+    #[DataProvider('reasonPhrasesWithControlCharacters')]
+    public function testWithStatusWhenThePhraseHasControlCharactersThenBecomesOneLine(
+        string $phrase,
+        string $expected
+    ): void {
+        /** @Given a reason phrase taken from a message with several lines */
+
+        /** @When it is given with a status */
+        $response = Response::badRequest(body: null)->withStatus(400, $phrase);
+
+        /** @Then the status line is still one line */
+        self::assertSame($expected, $response->getReasonPhrase());
+    }
+
     public function testWithStatusWhenCustomReasonPhraseGivenThenReasonPhraseIsHonored(): void
     {
         /** @Given an HTTP response */
@@ -738,6 +1069,21 @@ final class ResponseTest extends TestCase
 
         /** @Then the custom reason phrase is returned */
         self::assertSame('All Good', $updated->getReasonPhrase());
+    }
+
+    public function testOkWhenAnArrayRefersToItselfThenThrowsResponseBodyIsNotEncodable(): void
+    {
+        /** @Given an array */
+        $body = ['color' => Color::RED];
+
+        /** @And it refers to itself */
+        $body['self'] = &$body;
+
+        /** @Then an exception telling the body cannot be encoded is raised */
+        $this->expectException(ResponseBodyIsNotEncodable::class);
+
+        /** @When creating a response with it */
+        Response::ok(body: $body);
     }
 
     public function testServiceUnavailableWhenBodyGivenThenReturnsResponseWithStatus503(): void
@@ -788,6 +1134,21 @@ final class ResponseTest extends TestCase
         /** @Then the status is 500 */
         self::assertSame(Code::INTERNAL_SERVER_ERROR->value, $actual->getStatusCode());
         self::assertTrue(Code::isErrorCode(code: $actual->getStatusCode()));
+    }
+
+    public function testOkWhenAnObjectRefersToItselfThenThrowsResponseBodyIsNotEncodable(): void
+    {
+        /** @Given a parent */
+        $parent = (object)['color' => Color::RED];
+
+        /** @And two children that refer to it */
+        $parent->children = [(object)['parent' => $parent], (object)['parent' => $parent]];
+
+        /** @Then an exception telling the body cannot be encoded is raised */
+        $this->expectException(ResponseBodyIsNotEncodable::class);
+
+        /** @When creating a response with the parent */
+        Response::ok(body: ['parent' => $parent]);
     }
 
     public function testUnprocessableEntityWhenBodyGivenThenReturnsResponseWithStatus422(): void
@@ -843,6 +1204,25 @@ final class ResponseTest extends TestCase
         );
     }
 
+    public function testOkWhenAnArrayRefersToItselfTwiceThenThrowsResponseBodyIsNotEncodable(): void
+    {
+        /** @Given an array */
+        $body = [];
+
+        /** @And it refers to itself */
+        $body['parent'] = &$body;
+
+        /** @And it does so a second time */
+        $body['child'] = &$body;
+
+        /** @Then an exception telling the body refers to itself is raised */
+        $this->expectException(ResponseBodyIsNotEncodable::class);
+        $this->expectExceptionMessage('Response body cannot be encoded as JSON: Recursion detected.');
+
+        /** @When creating a response with it */
+        Response::ok(body: $body);
+    }
+
     public function testGetBodyWhenContentsReadThenReturnsTheWrittenJsonWithoutRequiringRewind(): void
     {
         /** @Given a response with a body */
@@ -867,6 +1247,61 @@ final class ResponseTest extends TestCase
         self::assertSame('w+b', $mode);
     }
 
+    public static function writes(): array
+    {
+        return [
+            'at the start'         => [0, 'Ch', 'Chdra', 2],
+            'over the end'         => [4, 'ogen', 'Hydrogen', 8],
+            'at the end'           => [5, '+', 'Hydra+', 6],
+            'past the end'         => [7, '+', "Hydra\0\0+", 8],
+            'nothing at the start' => [0, '', 'Hydra', 0],
+            'nothing past the end' => [7, '', 'Hydra', 7]
+        ];
+    }
+
+    public static function resources(): array
+    {
+        $closed = fopen('php://memory', 'rb');
+        fclose($closed);
+
+        return [
+            'an open file'  => [fopen('php://memory', 'rb'), 'body type <resource (stream)> is not supported'],
+            'a closed file' => [$closed, 'body type <resource (closed)> is not supported']
+        ];
+    }
+
+    public static function refusedSeeks(): array
+    {
+        return [
+            'before the start'               => [-1, SEEK_SET, 'Stream is not seekable to offset -1 with whence 0.'],
+            'before the start, from inside'  => [
+                -5,
+                SEEK_CUR,
+                'Stream is not seekable to offset -5 with whence 1.'
+            ],
+            'before the start, from the end' => [-11, SEEK_END, 'Stream is not seekable to offset -11 with whence 2.'],
+            'beyond the largest position'    => [
+                (PHP_INT_MAX - 3),
+                SEEK_CUR,
+                'Stream is not seekable to offset 9223372036854775804 with whence 1.'
+            ],
+            'an unknown whence'              => [0, 9, 'Stream is not seekable to offset 0 with whence 9.']
+        ];
+    }
+
+    public static function acceptedSeeks(): array
+    {
+        return [
+            'the start'                   => [0, SEEK_SET, 0],
+            'forward from the position'   => [2, SEEK_CUR, 6],
+            'back to the start'           => [-4, SEEK_CUR, 0],
+            'back from the end'           => [-10, SEEK_END, 0],
+            'past the end'                => [2, SEEK_END, 12],
+            'the largest position'        => [PHP_INT_MAX, SEEK_SET, PHP_INT_MAX],
+            'the largest from the middle' => [(PHP_INT_MAX - 4), SEEK_CUR, PHP_INT_MAX]
+        ];
+    }
+
     public static function acceptedStatuses(): array
     {
         return [
@@ -879,27 +1314,27 @@ final class ResponseTest extends TestCase
     public static function bodyProviderData(): array
     {
         return [
-            'UnitEnum'           => [
+            'UnitEnum'            => [
                 'body'     => Color::RED,
                 'expected' => 'RED'
             ],
-            'BackedEnum'         => [
+            'BackedEnum'          => [
                 'body'     => Status::PAID,
                 'expected' => '1'
             ],
-            'Null value'         => [
+            'Null value'          => [
                 'body'     => null,
                 'expected' => ''
             ],
-            'Empty string'       => [
+            'Empty string'        => [
                 'body'     => '',
                 'expected' => ''
             ],
-            'Non-empty string'   => [
+            'Non-empty string'    => [
                 'body'     => 'Hello, World!',
                 'expected' => 'Hello, World!'
             ],
-            'Serializer object'  => [
+            'Serializer object'   => [
                 'body'     => new Order(
                     id: 1,
                     products: new Products(elements: [
@@ -915,7 +1350,7 @@ final class ResponseTest extends TestCase
                     ]
                 ], (JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION))
             ],
-            'Boolean true value' => [
+            'Boolean true value'  => [
                 'body'     => true,
                 'expected' => 'true'
             ],
@@ -926,6 +1361,77 @@ final class ResponseTest extends TestCase
             'Large integer value' => [
                 'body'     => PHP_INT_MAX,
                 'expected' => (string)PHP_INT_MAX
+            ]
+        ];
+    }
+
+    public static function arraysWithObjects(): array
+    {
+        $fee = new Fee(cents: 5);
+
+        return [
+            'a value with private state'             => [['fee' => $fee], '{"fee":{"cents":5}}'],
+            'a value beside an address'              => [
+                ['url' => 'https://a.b', 'fee' => $fee],
+                '{"url":"https://a.b","fee":{"cents":5}}'
+            ],
+            'the same value twice'                   => [[$fee, $fee], '[{"cents":5},{"cents":5}]'],
+            'a list of values'                       => [
+                ['products' => new Products(elements: [
+                    new Product(name: 'Tea', amount: new Amount(value: 1.0, currency: Currency::USD))
+                ])],
+                '{"products":[{"name":"Tea","amount":{"value":1.0,"currency":"USD"}}]}'
+            ],
+            'an empty list of values'                => [['products' => new Products()], '{"products":[]}'],
+            'a list inside an object'                => [
+                ['order' => new Order(id: 1, products: new Products())],
+                '{"order":{"id":1,"products":[]}}'
+            ],
+            'values inside a plain object'           => [
+                ['fees' => (object)[$fee, 'none']],
+                '{"fees":{"0":{"cents":5},"1":"none"}}'
+            ],
+            'an enum without values'                 => [['color' => Color::RED], '{"color":"RED"}'],
+            'an enum with values'                    => [
+                ['color' => Color::RED, 'status' => Status::PAID],
+                '{"color":"RED","status":1}'
+            ],
+            'a declared form carrying a value'       => [
+                ['charge' => new Charge(details: ['fee' => $fee, 'color' => Color::RED])],
+                '{"charge":{"fee":{"cents":5},"color":"RED"}}'
+            ],
+            'a declared form with visible state'     => [
+                ['receipt' => new Receipt(code: 'A1')],
+                '{"receipt":{"receipt":{"cents":5}}}'
+            ],
+            'a collection with a declared form'      => [
+                ['fees' => Fees::createFrom(elements: [$fee, $fee])],
+                '{"fees":{"count":2,"last":{"cents":5}}}'
+            ],
+            'a declared form that is null'           => [
+                ['charge' => new Charge(details: null), 'fee' => $fee],
+                '{"charge":null,"fee":{"cents":5}}'
+            ],
+            'an empty object'                        => [['meta' => new stdClass()], '{"meta":{}}'],
+            'an object that only declares a text'    => [
+                ['reference' => new Reference(code: 'A1')],
+                '{"reference":{}}'
+            ],
+            'a value that fails to give its form'    => [
+                [
+                    'fee'   => $fee,
+                    'draft' => new Draft(fields: static fn(): array => throw new LogicException('Not ready.'))
+                ],
+                '{"fee":{"cents":5},"draft":{}}'
+            ],
+            'a value that JSON cannot represent'     => [
+                ['draft' => new Draft(fields: static fn(): array => ['ratio' => NAN])],
+                '{"draft":{}}'
+            ],
+            'a text that looks like an empty object' => [['text' => '{}'], '{"text":"{}"}'],
+            'an object with visible state'           => [
+                ['dragon' => new Dragon(name: 'Hydra', weight: 1.5), 'fee' => $fee],
+                '{"dragon":{"name":"Hydra","weight":1.5},"fee":{"cents":5}}'
             ]
         ];
     }
@@ -961,6 +1467,19 @@ final class ResponseTest extends TestCase
         ];
     }
 
+    public static function jsonDeclaringBodies(): array
+    {
+        return [
+            'an array'       => [new Charge(details: ['id' => 1]), '{"id":1}'],
+            'a text'         => [new Charge(details: 'paid'), '"paid"'],
+            'a value inside' => [new Charge(details: ['fee' => new Fee(cents: 5)]), '{"fee":{"cents":5}}'],
+            'an instant'     => [
+                Instant::fromString(value: '2026-12-09T12:00:00+00:00'),
+                '"2026-12-09T12:00:00+00:00"'
+            ]
+        ];
+    }
+
     public static function responseFromProvider(): array
     {
         return [
@@ -989,6 +1508,38 @@ final class ResponseTest extends TestCase
                 'body'         => ['error' => ['code' => 500, 'message' => 'Crash']],
                 'expectedBody' => '{"error":{"code":500,"message":"Crash"}}'
             ]
+        ];
+    }
+
+    public static function statusesWithoutContent(): array
+    {
+        return [
+            '100 Continue'      => [Code::CONTINUE],
+            '103 Early Hints'   => [Code::EARLY_HINTS],
+            '204 No Content'    => [Code::NO_CONTENT],
+            '205 Reset Content' => [Code::RESET_CONTENT],
+            '304 Not Modified'  => [Code::NOT_MODIFIED]
+        ];
+    }
+
+    public static function readingsOfAClosedStream(): array
+    {
+        return [
+            'read'  => [static fn(StreamInterface $stream): string => $stream->read(1)],
+            'tell'  => [static fn(StreamInterface $stream): int => $stream->tell()],
+            'seek'  => [static fn(StreamInterface $stream) => $stream->seek(0)],
+            'write' => [static fn(StreamInterface $stream): int => $stream->write('abc')]
+        ];
+    }
+
+    public static function reasonPhrasesWithControlCharacters(): array
+    {
+        return [
+            'line feed'               => ["Amount is wrong\nexpected a decimal", 'Amount is wrong expected a decimal'],
+            'carriage return'         => ["OK\rX", 'OK X'],
+            'line break and header'   => ["OK\r\nX-Injected: 1", 'OK X-Injected: 1'],
+            'null, escape and delete' => ["OK\x00\x1B\x7FX", 'OK X'],
+            'tab and accents'         => ["Já\texiste", "Já\texiste"]
         ];
     }
 }

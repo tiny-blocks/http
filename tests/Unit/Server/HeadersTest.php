@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Test\TinyBlocks\Http\Unit\Server;
 
+use Closure;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use stdClass;
+use Test\TinyBlocks\Http\Models\Reference;
 use Test\TinyBlocks\Http\Unit\RawHeader;
 use TinyBlocks\Http\CacheControl;
 use TinyBlocks\Http\Charset;
@@ -13,6 +16,7 @@ use TinyBlocks\Http\ContentType;
 use TinyBlocks\Http\Exceptions\HeaderIsConnectionSpecific;
 use TinyBlocks\Http\Exceptions\HeaderNameIsInvalid;
 use TinyBlocks\Http\Exceptions\HeaderValueIsInvalid;
+use TinyBlocks\Http\MaxAge;
 use TinyBlocks\Http\ResponseCacheDirectives;
 use TinyBlocks\Http\Server\Response;
 use TinyBlocks\Http\UserAgent;
@@ -29,6 +33,19 @@ final class HeadersTest extends TestCase
 
         /** @Then the headers remain unchanged */
         self::assertSame(['Content-Type' => ['application/json; charset=utf-8']], $actual->getHeaders());
+    }
+
+    #[DataProvider('cacheDirectiveProvider')]
+    public function testOkWhenACacheDirectiveGivenThenWritesIt(Closure $create, string $value): void
+    {
+        /** @Given a cache directive */
+        $directive = $create();
+
+        /** @When a response is created with it, without a wrapper */
+        $response = Response::ok([], $directive);
+
+        /** @Then it is the Cache-Control header */
+        self::assertSame([$value], $response->getHeader('Cache-Control'));
     }
 
     public function testWithHeaderWhenHeaderAbsentThenCreatesIt(): void
@@ -62,6 +79,18 @@ final class HeadersTest extends TestCase
         );
     }
 
+    #[DataProvider('writtenValueProvider')]
+    public function testWithHeaderWhenValueHasATextFormThenWritesIt(mixed $value, array $expected): void
+    {
+        /** @Given a value that is not a plain text */
+
+        /** @When it is given to a header */
+        $response = Response::noContent()->withHeader('X-Trace', $value);
+
+        /** @Then its text is written */
+        self::assertSame(['X-Trace' => $expected], $response->getHeaders());
+    }
+
     public function testNoContentWhenInvokedThenCarriesNoContentType(): void
     {
         /** @When a no-content response is created */
@@ -82,6 +111,21 @@ final class HeadersTest extends TestCase
 
         /** @Then the header is carried */
         self::assertSame('x', $response->getHeaderLine('123'));
+    }
+
+    public function testOkWhenContentTypeGivenTwiceThenTheLastOneWins(): void
+    {
+        /** @Given a media type */
+        $contentType = ContentType::applicationJson();
+
+        /** @And another one under a name with another casing */
+        $override = new RawHeader(name: 'content-type', value: 'text/html');
+
+        /** @When a response is created with both */
+        $response = Response::ok('<p>Hydra</p>', $contentType, $override);
+
+        /** @Then only the last one is sent, because the header cannot repeat */
+        self::assertSame(['Content-Type' => ['text/html']], $response->getHeaders());
     }
 
     public function testWithHeaderWhenTeCarriesOnlyTrailersThenKeepsIt(): void
@@ -121,6 +165,18 @@ final class HeadersTest extends TestCase
 
         /** @And the original response is unchanged */
         self::assertSame(['abc'], $response->getHeader('X-Trace'));
+    }
+
+    public function testWithHeaderWhenTheListIsEmptyThenRemovesTheHeader(): void
+    {
+        /** @Given a response with a header */
+        $response = Response::noContent()->withHeader('X-Trace', 'abc');
+
+        /** @When the header is replaced by no value */
+        $actual = $response->withHeader('X-Trace', []);
+
+        /** @Then the header is gone */
+        self::assertSame([], $actual->getHeaders());
     }
 
     public function testNoContentWhenContentTypeIsPdfThenHeaderReflectsIt(): void
@@ -175,6 +231,18 @@ final class HeadersTest extends TestCase
 
         /** @Then the response carries Content-Type: application/json */
         self::assertSame('application/json', $actual->getHeaderLine('Content-Type'));
+    }
+
+    public function testWithAddedHeaderWhenValuesAreKeyedThenKeepsEveryOne(): void
+    {
+        /** @Given a response with values under keys */
+        $response = Response::noContent()->withHeader('X-Trace', ['trace' => 'abc', 'span' => 'xyz']);
+
+        /** @When a value under one of the keys is added */
+        $actual = $response->withAddedHeader('X-Trace', ['trace' => 'def']);
+
+        /** @Then the header lists all of them */
+        self::assertSame(['abc', 'xyz', 'def'], $actual->getHeader('X-Trace'));
     }
 
     #[DataProvider('invalidHeaderNameProvider')]
@@ -311,6 +379,20 @@ final class HeadersTest extends TestCase
 
         /** @Then the header is preserved as a single-entry list */
         self::assertSame(['MyApp/1.2.3'], $actual->getHeader('User-Agent'));
+    }
+
+    #[DataProvider('valueWithoutTextProvider')]
+    public function testWithHeaderWhenValueHasNoTextFormThenHeaderValueIsInvalid(mixed $value, string $type): void
+    {
+        /** @Given a value that has no text */
+        $template = 'Header value of type <%s> is invalid. Give a string, a number, or a list of them.';
+
+        /** @Then the exception names its type */
+        $this->expectException(HeaderValueIsInvalid::class);
+        $this->expectExceptionMessage(sprintf($template, $type));
+
+        /** @When it is given to a header */
+        Response::noContent()->withHeader('X-Trace', $value);
     }
 
     public function testNoContentWhenContentTypeGivenThenTheExplicitValueSurvives(): void
@@ -486,7 +568,7 @@ final class HeadersTest extends TestCase
         /** @When we create an HTTP response with no content, using the Cache-Control header */
         $actual = Response::noContent($cacheControl);
 
-        /** @And the response includes the Cache-Control header */
+        /** @Then the response includes the Cache-Control header */
         self::assertTrue($actual->hasHeader('Cache-Control'));
 
         /** @And the Cache-Control header lists every directive */
@@ -558,6 +640,59 @@ final class HeadersTest extends TestCase
         $response->withAddedHeader($name, $value);
     }
 
+    public static function writtenValueProvider(): array
+    {
+        return [
+            'an integer'                => ['value' => 42, 'expected' => ['42']],
+            'a float'                   => ['value' => 1.5, 'expected' => ['1.5']],
+            'a list with an integer'    => ['value' => ['a', 1], 'expected' => ['a', '1']],
+            'an object that has a text' => ['value' => new Reference(code: 'abc'), 'expected' => ['abc']]
+        ];
+    }
+
+    public static function cacheDirectiveProvider(): array
+    {
+        return [
+            'public'                    => [
+                static fn(): ResponseCacheDirectives => ResponseCacheDirectives::public(),
+                'public'
+            ],
+            'private'                   => [
+                static fn(): ResponseCacheDirectives => ResponseCacheDirectives::private(),
+                'private'
+            ],
+            'immutable'                 => [
+                static fn(): ResponseCacheDirectives => ResponseCacheDirectives::immutable(),
+                'immutable'
+            ],
+            's-maxage'                  => [
+                static fn(): ResponseCacheDirectives => ResponseCacheDirectives::sharedMaxAge(seconds: MaxAge::ONE_DAY),
+                's-maxage=86400'
+            ],
+            'stale-while-revalidate'    => [
+                static fn(): ResponseCacheDirectives => ResponseCacheDirectives::staleWhileRevalidateFor(seconds: 30),
+                'stale-while-revalidate=30'
+            ],
+            'max-age already over'      => [
+                static fn(): ResponseCacheDirectives => ResponseCacheDirectives::maxAge(maxAgeInWholeSeconds: -1),
+                'max-age=0'
+            ],
+            'stale-if-error in no time' => [
+                static fn(): ResponseCacheDirectives => ResponseCacheDirectives::staleIfErrorFor(seconds: -1),
+                'stale-if-error=0'
+            ]
+        ];
+    }
+
+    public static function valueWithoutTextProvider(): array
+    {
+        return [
+            'null'          => ['value' => null, 'type' => 'null'],
+            'an object'     => ['value' => new stdClass(), 'type' => 'stdClass'],
+            'a nested list' => ['value' => [['abc']], 'type' => 'array']
+        ];
+    }
+
     public static function invalidHeaderNameProvider(): array
     {
         return [
@@ -583,13 +718,13 @@ final class HeadersTest extends TestCase
     public static function connectionSpecificHeaderProvider(): array
     {
         return [
-            'Connection'                 => ['name' => 'Connection', 'value' => 'close'],
-            'Keep-Alive'                 => ['name' => 'Keep-Alive', 'value' => 'timeout=5'],
-            'Proxy-Connection in upper'  => ['name' => 'PROXY-CONNECTION', 'value' => 'keep-alive'],
-            'Transfer-Encoding'          => ['name' => 'Transfer-Encoding', 'value' => 'chunked'],
-            'Upgrade in lower case'      => ['name' => 'upgrade', 'value' => 'h2c'],
-            'TE with a coding'           => ['name' => 'TE', 'value' => 'gzip'],
-            'TE with trailers and more'  => ['name' => 'te', 'value' => 'trailers, deflate']
+            'Connection'                => ['name' => 'Connection', 'value' => 'close'],
+            'Keep-Alive'                => ['name' => 'Keep-Alive', 'value' => 'timeout=5'],
+            'Proxy-Connection in upper' => ['name' => 'PROXY-CONNECTION', 'value' => 'keep-alive'],
+            'Transfer-Encoding'         => ['name' => 'Transfer-Encoding', 'value' => 'chunked'],
+            'Upgrade in lower case'     => ['name' => 'upgrade', 'value' => 'h2c'],
+            'TE with a coding'          => ['name' => 'TE', 'value' => 'gzip'],
+            'TE with trailers and more' => ['name' => 'te', 'value' => 'trailers, deflate']
         ];
     }
 }

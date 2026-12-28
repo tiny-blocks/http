@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TinyBlocks\Http;
 
 use Psr\Http\Message\MessageInterface;
+use SensitiveParameter;
 use TinyBlocks\Http\Exceptions\ForwardedIsInvalid;
 use TinyBlocks\Http\Internal\Forwarded\ElementLines;
 
@@ -48,7 +49,7 @@ final readonly class Forwarded implements Headerable
      * @return Forwarded The created instance.
      * @throws ForwardedIsInvalid If the value does not follow RFC 7239 or is larger than the limits.
      */
-    public static function from(string $value): Forwarded
+    public static function from(#[SensitiveParameter] string $value): Forwarded
     {
         return new Forwarded(elements: new ElementLines(lines: [$value])->elements());
     }

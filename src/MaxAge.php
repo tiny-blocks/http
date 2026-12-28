@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace TinyBlocks\Http;
 
 /**
- * Common lifetimes, in seconds, for the Cache-Control max-age and stale-if-error directives and the Max-Age cookie
- * attribute.
+ * Common lifetimes, in seconds, for the Cache-Control directives that take one and for the Max-Age cookie attribute.
  *
  * <p>Wherever a lifetime is accepted, a plain number of seconds is accepted as well, so any other value
  * remains possible.</p>

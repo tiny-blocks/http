@@ -5,39 +5,51 @@ declare(strict_types=1);
 namespace TinyBlocks\Http\Internal\Server\Request;
 
 use Psr\Http\Message\ServerRequestInterface;
+use TinyBlocks\Http\Exceptions\RequestBodyIsNotJson;
 use TinyBlocks\Http\Internal\JsonPayload;
-use TinyBlocks\Http\Internal\Server\Stream\StreamFactory;
+use TinyBlocks\Http\Internal\Stream\StreamContent;
 
 final readonly class RequestPayload
 {
     private const string CONTENT_TYPE = 'Content-Type';
 
-    private function __construct(private ServerRequestInterface $request)
+    private function __construct(private JsonPayload $payload)
     {
     }
 
     public static function from(ServerRequestInterface $request): RequestPayload
     {
-        return new RequestPayload(request: $request);
+        $parsedBody = $request->getParsedBody();
+        $fields = is_array($parsedBody) ? $parsedBody : [];
+        $content = StreamContent::of(stream: $request->getBody())->whole();
+
+        if ($content === '') {
+            return new RequestPayload(payload: JsonPayload::fromFields(fields: $fields));
+        }
+
+        $payload = JsonPayload::from(content: $content);
+        $formEncoding = FormEncoding::tryFromHeader(line: $request->getHeaderLine(RequestPayload::CONTENT_TYPE));
+
+        if (is_null($formEncoding) || $payload->isDecoded()) {
+            return new RequestPayload(payload: $payload);
+        }
+
+        $formFields = empty($fields) ? $formEncoding->decode(content: $content) : $fields;
+
+        return new RequestPayload(payload: JsonPayload::fromFields(fields: $formFields));
     }
 
     public function toArray(): array
     {
-        $parsedBody = $this->request->getParsedBody();
-        $fields = is_array($parsedBody) ? $parsedBody : [];
-        $stream = StreamFactory::fromStream(stream: $this->request->getBody());
+        return $this->payload->toArray();
+    }
 
-        if ($stream->isEmptyContent()) {
-            return $fields;
+    public function toArrayOrFail(): array
+    {
+        if (!$this->payload->isDecoded()) {
+            throw RequestBodyIsNotJson::from(exception: $this->payload->failure());
         }
 
-        $payload = JsonPayload::from(content: $stream->content());
-        $formEncoding = FormEncoding::tryFromHeader(line: $this->request->getHeaderLine(RequestPayload::CONTENT_TYPE));
-
-        if (is_null($formEncoding) || $payload->isDecoded()) {
-            return $payload->toArray();
-        }
-
-        return empty($fields) ? $formEncoding->decode(content: $stream->content()) : $fields;
+        return $this->payload->toArray();
     }
 }

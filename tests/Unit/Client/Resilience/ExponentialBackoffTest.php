@@ -49,7 +49,12 @@ final class ExponentialBackoffTest extends TestCase
         return [
             'Attempt one is 100ms minus 30 percent'   => ['attempt' => 1, 'expectedDelay' => 70000],
             'Attempt two is 200ms minus 30 percent'   => ['attempt' => 2, 'expectedDelay' => 140000],
-            'Attempt three is 400ms minus 30 percent' => ['attempt' => 3, 'expectedDelay' => 280000]
+            'Attempt three is 400ms minus 30 percent' => ['attempt' => 3, 'expectedDelay' => 280000],
+            'Attempt zero waits as attempt one'       => ['attempt' => 0, 'expectedDelay' => 70000],
+            'A negative attempt waits as attempt one' => ['attempt' => -1, 'expectedDelay' => 70000],
+            'Attempt 41 still doubles'                => ['attempt' => 41, 'expectedDelay' => 76965813944320000],
+            'Attempt 42 is the longest one'           => ['attempt' => 42, 'expectedDelay' => 153931627888640000],
+            'Attempt 43 waits as attempt 42'          => ['attempt' => 43, 'expectedDelay' => 153931627888640000]
         ];
     }
 }

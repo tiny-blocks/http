@@ -12,10 +12,14 @@ use Random\Randomizer;
  * <p>The delay for attempt N is <code>100ms * 2^(N - 1)</code>, adjusted by a uniformly random
  * jitter of up to 30 percent of that value in either direction. The jitter keeps concurrent
  * clients from retrying in lockstep against a recovering dependency.</p>
+ *
+ * <p>The delay has no ceiling below the 42nd attempt, whose delay is the longest one: a client of 15 attempts waits
+ * about 27 minutes in all.</p>
  */
 final readonly class ExponentialBackoff implements Backoff
 {
     private const int JITTER_PERCENT = 30;
+    private const int LONGEST_EXPONENT = 41;
     private const int BASE_MICROSECONDS = 100000;
 
     private function __construct(private Randomizer $randomizer)
@@ -35,7 +39,8 @@ final readonly class ExponentialBackoff implements Backoff
 
     public function delayFor(int $attempt): int
     {
-        $exponential = (ExponentialBackoff::BASE_MICROSECONDS * (2 ** ($attempt - 1)));
+        $exponent = min(max(0, ($attempt - 1)), ExponentialBackoff::LONGEST_EXPONENT);
+        $exponential = (ExponentialBackoff::BASE_MICROSECONDS * (2 ** $exponent));
         $spread = intdiv(($exponential * ExponentialBackoff::JITTER_PERCENT), 100);
 
         return ($exponential + $this->randomizer->getInt(-$spread, $spread));

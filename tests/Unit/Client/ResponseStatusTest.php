@@ -38,6 +38,19 @@ final class ResponseStatusTest extends TestCase
         self::assertSame($isError, $response->isError());
     }
 
+    #[DataProvider('recognizedCodes')]
+    public function testRecognizedCodeWhenStatusGivenThenNeverFails(int $status, Code $expected): void
+    {
+        /** @Given a wrapped response carrying the status */
+        $response = Response::from(response: $this->factory->createResponse($status));
+
+        /** @When asking for the code to decide with */
+        $code = $response->recognizedCode();
+
+        /** @Then it is the named code, or the one of the class of the status */
+        self::assertSame($expected, $code);
+    }
+
     public function testFromWhenUnnamedStatusGivenThenExposesTheInteger(): void
     {
         /** @Given a 520 response, a status the Code enum does not name */
@@ -185,6 +198,21 @@ final class ResponseStatusTest extends TestCase
         $unsuccessful->code();
     }
 
+    public function testRecognizedCodeWhenUnsuccessfulCarriesAnUnnamedStatusThenIsTheOneOfItsClass(): void
+    {
+        /** @Given a wrapped 522 response, a status the Code enum does not name */
+        $response = Response::from(response: $this->factory->createResponse(522));
+
+        try {
+            /** @When requiring a successful status via orFail */
+            $response->orFail();
+            self::fail('HttpResponseUnsuccessful was expected.');
+        } catch (HttpResponseUnsuccessful $exception) {
+            /** @Then the exception gives the code of the class of the status */
+            self::assertSame(Code::INTERNAL_SERVER_ERROR, $exception->recognizedCode());
+        }
+    }
+
     public static function statusRanges(): array
     {
         return [
@@ -196,6 +224,19 @@ final class ResponseStatusTest extends TestCase
             'First client error status'    => ['status' => 400, 'isSuccess' => false, 'isError' => true],
             'Unnamed server error status'  => ['status' => 520, 'isSuccess' => false, 'isError' => true],
             'Last server error status'     => ['status' => 599, 'isSuccess' => false, 'isError' => true]
+        ];
+    }
+
+    public static function recognizedCodes(): array
+    {
+        return [
+            'Named status'                 => ['status' => 404, 'expected' => Code::NOT_FOUND],
+            'Unnamed informational status' => ['status' => 199, 'expected' => Code::CONTINUE],
+            'Unnamed success status'       => ['status' => 299, 'expected' => Code::OK],
+            'Unnamed redirection status'   => ['status' => 306, 'expected' => Code::MULTIPLE_CHOICES],
+            'Unnamed client error status'  => ['status' => 460, 'expected' => Code::BAD_REQUEST],
+            'Unnamed server error status'  => ['status' => 599, 'expected' => Code::INTERNAL_SERVER_ERROR],
+            'Status outside every class'   => ['status' => 999, 'expected' => Code::INTERNAL_SERVER_ERROR]
         ];
     }
 }

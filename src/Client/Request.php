@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Client;
 
+use BackedEnum;
+use SensitiveParameter;
+use Stringable;
 use TinyBlocks\Http\ContentType;
+use TinyBlocks\Http\Exceptions\HeaderNameIsInvalid;
 use TinyBlocks\Http\Exceptions\RequestBodyIsNotEncodable;
 use TinyBlocks\Http\Headers;
 use TinyBlocks\Http\Internal\Client\BodyEncoding;
+use TinyBlocks\Http\Internal\Client\DroppedHeaders;
 use TinyBlocks\Http\Method;
 
 /**
@@ -21,8 +26,10 @@ final readonly class Request
         private string $url,
         private ?array $body,
         private Method $method,
+        private DroppedHeaders $dropped,
         private Headers $headers,
         private BodyEncoding $bodyEncoding,
+        private ?array $pathParameters,
         private ?array $queryParameters
     ) {
     }
@@ -30,8 +37,8 @@ final readonly class Request
     /**
      * Builds a Request for any HTTP method, including those not covered by the six shortcut factories.
      *
-     * Use this factory when the target method is <code>OPTIONS</code>, <code>TRACE</code>,
-     * <code>CONNECT</code>, or any other method not represented by a dedicated shortcut.
+     * Use this factory when the target method is <code>QUERY</code>, <code>TRACE</code>, <code>CONNECT</code>,
+     * <code>OPTIONS</code>, or any other method not represented by a dedicated shortcut.
      *
      * @param Method $method The HTTP method used by the request.
      * @param string $url The URL (relative or absolute) the request targets.
@@ -51,8 +58,10 @@ final readonly class Request
             url: $url,
             body: $body,
             method: $method,
+            dropped: DroppedHeaders::none(),
             headers: ($headers ?? Headers::empty()),
             bodyEncoding: BodyEncoding::JSON,
+            pathParameters: null,
             queryParameters: $queryParameters
         );
     }
@@ -71,8 +80,10 @@ final readonly class Request
             url: $url,
             body: null,
             method: Method::GET,
+            dropped: DroppedHeaders::none(),
             headers: ($headers ?? Headers::empty()),
             bodyEncoding: BodyEncoding::JSON,
+            pathParameters: null,
             queryParameters: $queryParameters
         );
     }
@@ -96,8 +107,10 @@ final readonly class Request
             url: $url,
             body: $body,
             method: Method::PUT,
+            dropped: DroppedHeaders::none(),
             headers: ($headers ?? Headers::empty()),
             bodyEncoding: BodyEncoding::JSON,
+            pathParameters: null,
             queryParameters: $queryParameters
         );
     }
@@ -116,8 +129,10 @@ final readonly class Request
             url: $url,
             body: null,
             method: Method::HEAD,
+            dropped: DroppedHeaders::none(),
             headers: ($headers ?? Headers::empty()),
             bodyEncoding: BodyEncoding::JSON,
+            pathParameters: null,
             queryParameters: $queryParameters
         );
     }
@@ -141,8 +156,10 @@ final readonly class Request
             url: $url,
             body: $body,
             method: Method::POST,
+            dropped: DroppedHeaders::none(),
             headers: ($headers ?? Headers::empty()),
             bodyEncoding: BodyEncoding::JSON,
+            pathParameters: null,
             queryParameters: $queryParameters
         );
     }
@@ -166,8 +183,10 @@ final readonly class Request
             url: $url,
             body: $body,
             method: Method::PATCH,
+            dropped: DroppedHeaders::none(),
             headers: ($headers ?? Headers::empty()),
             bodyEncoding: BodyEncoding::JSON,
+            pathParameters: null,
             queryParameters: $queryParameters
         );
     }
@@ -186,8 +205,10 @@ final readonly class Request
             url: $url,
             body: null,
             method: Method::DELETE,
+            dropped: DroppedHeaders::none(),
             headers: ($headers ?? Headers::empty()),
             bodyEncoding: BodyEncoding::JSON,
+            pathParameters: null,
             queryParameters: $queryParameters
         );
     }
@@ -253,7 +274,7 @@ final readonly class Request
      * @param string $value The replacement or new header value.
      * @return Request A new instance carrying the updated header.
      */
-    public function withHeader(string $name, string $value): Request
+    public function withHeader(string $name, #[SensitiveParameter] string $value): Request
     {
         return clone($this, ['headers' => $this->headers->with(name: $name, value: $value)]);
     }
@@ -264,6 +285,10 @@ final readonly class Request
      * <p>The body is JSON unless the request was given a form through {@see Request::withFormBody()}, whatever
      * the <code>Content-Type</code> header says. A custom Transport sends these bytes instead of encoding
      * <code>body()</code> again, and a test asserts on them.</p>
+     *
+     * <p>In JSON, an object without public properties is sent as what it declares: its <code>JsonSerializable</code>
+     * form, its <code>Serializable</code> array, or its <code>Stringable</code> text. An enum without values is sent
+     * as the name of the case. Invalid UTF-8 is replaced by the character U+FFFD.</p>
      *
      * @return string|null The encoded body, or null when absent.
      * @throws RequestBodyIsNotEncodable If a JSON body carries a value JSON cannot represent, such as INF or NAN.
@@ -286,6 +311,10 @@ final readonly class Request
      *     <li>Nested arrays use brackets, with the index written for a list: <code>tags[0]=a&tags[1]=b</code>.
      *     Brackets are percent-encoded.</li>
      *     <li>A space is sent as <code>+</code>.</li>
+     *     <li>An object without public properties is sent as its <code>JsonSerializable</code> form, its
+     *     <code>Serializable</code> array, or its <code>Stringable</code> text. One that has none of them is
+     *     omitted.</li>
+     *     <li>An enum without values is sent as the name of the case.</li>
      * </ul>
      *
      * <p>A server that expects another form, such as the word <code>true</code>, is given it as a string.</p>
@@ -305,6 +334,51 @@ final readonly class Request
     }
 
     /**
+     * Returns a copy of the Request without the named header, whatever its casing.
+     *
+     * <p>A header that the client would add by default is left out as well. An API that refuses a request without a
+     * body that carries <code>Content-Type: application/json</code> is sent one without it this way. A header of the
+     * same name set later, by {@see Request::withHeader()} or by the form of {@see Request::withFormBody()}, is
+     * sent.</p>
+     *
+     * @param string $name The name of the header to leave out.
+     * @return Request A new instance sent without the header.
+     * @throws HeaderNameIsInvalid If the name violates RFC 9110 token rules.
+     */
+    public function withoutHeader(string $name): Request
+    {
+        return clone($this, [
+            'dropped' => $this->dropped->with($name),
+            'headers' => $this->headers->without(name: $name)
+        ]);
+    }
+
+    /**
+     * Returns the path parameters.
+     *
+     * @return array<int|string, scalar|Stringable|BackedEnum>|null The values written in the placeholders of the URL,
+     *                                                              or null when absent.
+     */
+    public function pathParameters(): ?array
+    {
+        return $this->pathParameters;
+    }
+
+    /**
+     * Returns a copy of the Request with the body replaced by a JSON object.
+     *
+     * <p>The fields are sent as a JSON object whatever their names are, and as <code>{}</code> when there are none,
+     * where an empty array body is sent as <code>[]</code>. A list inside a field is still a list.</p>
+     *
+     * @param array<string, mixed> $fields The fields of the object, by name.
+     * @return Request A new instance carrying the JSON object.
+     */
+    public function withObjectBody(array $fields): Request
+    {
+        return clone($this, ['body' => $fields, 'bodyEncoding' => BodyEncoding::OBJECT]);
+    }
+
+    /**
      * Returns the query parameters.
      *
      * @return array<string, scalar>|null The query string parameters, or null when absent.
@@ -318,21 +392,47 @@ final readonly class Request
      * Returns a copy of the Request with the given default headers merged in.
      *
      * The merge is case-insensitive, delegating to <code>Headers::mergedWith</code>: default
-     * headers whose names match existing entries regardless of casing are skipped.
+     * headers whose names match existing entries regardless of casing are skipped, and so are the ones
+     * removed through {@see Request::withoutHeader()}.
      *
      * @param Headers $defaults The default headers to merge under existing entries.
      * @return Request A new instance carrying the merged headers.
      */
     public function withMergedHeaders(Headers $defaults): Request
     {
-        return clone($this, ['headers' => $this->headers->mergedWith(other: $defaults)]);
+        $kept = $this->dropped->leftOutOf(headers: $defaults);
+
+        return clone($this, ['headers' => $this->headers->mergedWith(other: $kept)]);
+    }
+
+    /**
+     * Returns a copy of the Request with the path parameters replaced.
+     *
+     * <p>Each one is written in the path of the URL, in place of the placeholder with its name, such as
+     * <code>{userId}</code> in <code>/users/{userId}/cards</code>. The value is percent-encoded, so it is always one
+     * piece of the path and cannot lead to another resource, whatever it holds. A slash in it is sent as
+     * <code>%2F</code>, which some servers refuse.</p>
+     *
+     * <p>Sending the request raises <code>MalformedPath</code> when a value is empty, <code>.</code> or
+     * <code>..</code>, when a placeholder has no value, and when a name has no placeholder. The query and the fragment
+     * of the URL have no placeholders: a value of the query goes in {@see Request::withQueryParameters()}. Without path
+     * parameters, the braces of a URL are sent as given.</p>
+     *
+     * @param array<int|string, scalar|Stringable|BackedEnum>|null $pathParameters The replacement values, by the name
+     *   of their placeholder, or null to clear them. An enum gives its value.
+     * @return Request A new instance with the replaced path parameters.
+     */
+    public function withPathParameters(#[SensitiveParameter] ?array $pathParameters): Request
+    {
+        return clone($this, ['pathParameters' => $pathParameters]);
     }
 
     /**
      * Returns a copy of the Request with the query parameters replaced.
      *
      * <p>They are appended to the query the URL already carries, if any, and written before its fragment. A name in
-     * both is sent twice.</p>
+     * both is sent twice. A value is encoded as a field of {@see Request::withFormBody()} is, with a space sent as
+     * <code>%20</code>.</p>
      *
      * @param array<string, scalar>|null $queryParameters The replacement query string parameters,
      *   or null to clear them.

@@ -77,6 +77,22 @@ final class AttemptOutcomeTest extends TestCase
                 'message'  => 'OPERATION TIMED OUT',
                 'expected' => AttemptOutcome::TIMEOUT
             ],
+            'Timeout before a URL classifies a timeout'    => [
+                'message'  => 'Idle timeout reached for "http://127.0.0.1/orders".',
+                'expected' => AttemptOutcome::TIMEOUT
+            ],
+            'Timeout after a URL classifies a timeout'     => [
+                'message'  => 'https://api.example.com/orders timed out',
+                'expected' => AttemptOutcome::TIMEOUT
+            ],
+            'Timeout in a URL is a broken socket'          => [
+                'message'  => 'cURL error 7: Failed to connect for http://127.0.0.1:1/timeouts',
+                'expected' => AttemptOutcome::CONNECTION_RESET
+            ],
+            'Timeout in a quoted URL is a broken socket'   => [
+                'message'  => 'Connection refused for "https://timeout.example.com/orders".',
+                'expected' => AttemptOutcome::CONNECTION_RESET
+            ],
             'Any other message classifies a broken socket' => [
                 'message'  => 'cURL error 56: Connection reset by peer',
                 'expected' => AttemptOutcome::CONNECTION_RESET
@@ -87,29 +103,29 @@ final class AttemptOutcomeTest extends TestCase
     public static function statusCodeScenarios(): array
     {
         return [
-            'Success is not a failure'                  => ['expected' => null, 'statusCode' => 200],
-            'Redirect is not a failure'                 => ['expected' => null, 'statusCode' => 399],
-            'Client error lower bound classifies'       => [
+            'Success is not a failure'                   => ['expected' => null, 'statusCode' => 200],
+            'Redirect is not a failure'                  => ['expected' => null, 'statusCode' => 399],
+            'Client error lower bound classifies'        => [
                 'expected'   => AttemptOutcome::CLIENT_ERROR,
                 'statusCode' => 400
             ],
-            'Client error upper bound classifies'       => [
+            'Client error upper bound classifies'        => [
                 'expected'   => AttemptOutcome::CLIENT_ERROR,
                 'statusCode' => 499
             ],
-            'Server error lower bound classifies'       => [
+            'Server error lower bound classifies'        => [
                 'expected'   => AttemptOutcome::SERVER_ERROR,
                 'statusCode' => 500
             ],
-            'Request timeout classifies a timeout'      => [
+            'Request timeout classifies a timeout'       => [
                 'expected'   => AttemptOutcome::TIMEOUT,
                 'statusCode' => 408
             ],
-            'Gateway timeout classifies a timeout'      => [
+            'Gateway timeout classifies a timeout'       => [
                 'expected'   => AttemptOutcome::TIMEOUT,
                 'statusCode' => 504
             ],
-            'Service unavailable is a server error'     => [
+            'Service unavailable is a server error'      => [
                 'expected'   => AttemptOutcome::SERVER_ERROR,
                 'statusCode' => 503
             ],

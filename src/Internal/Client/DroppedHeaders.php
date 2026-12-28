@@ -5,12 +5,20 @@ declare(strict_types=1);
 namespace TinyBlocks\Http\Internal\Client;
 
 use Psr\Http\Message\RequestInterface;
-use TinyBlocks\Http\Internal\HeaderName;
+use TinyBlocks\Http\Headers;
+use TinyBlocks\Http\Internal\HeaderField;
 
 final readonly class DroppedHeaders
 {
     private const array CONTENT = [
+        'Digest',
+        'Expect',
+        'Trailer',
+        'Repr-Digest',
         'Content-Type',
+        'Content-Range',
+        'Last-Modified',
+        'Content-Digest',
         'Content-Length',
         'Content-Encoding',
         'Content-Language',
@@ -22,6 +30,11 @@ final readonly class DroppedHeaders
 
     private function __construct(private array $names)
     {
+    }
+
+    public static function none(): DroppedHeaders
+    {
+        return new DroppedHeaders(names: []);
     }
 
     public static function content(): DroppedHeaders
@@ -39,10 +52,21 @@ final readonly class DroppedHeaders
         $dropped = $this->names;
 
         foreach ($names as $name) {
-            $dropped[] = HeaderName::from(value: $name)->toString();
+            $dropped[] = HeaderField::from(name: $name, value: [])->name;
         }
 
         return new DroppedHeaders(names: $dropped);
+    }
+
+    public function leftOutOf(Headers $headers): Headers
+    {
+        $kept = $headers;
+
+        foreach ($this->names as $name) {
+            $kept = $kept->without(name: $name);
+        }
+
+        return $kept;
     }
 
     public function removedFrom(RequestInterface $request): RequestInterface

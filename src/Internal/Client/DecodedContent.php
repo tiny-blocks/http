@@ -8,7 +8,9 @@ use JsonException;
 use Psr\Http\Message\StreamInterface;
 use TinyBlocks\Http\Body;
 use TinyBlocks\Http\Exceptions\ResponseBodyIsNotEncodable;
-use TinyBlocks\Http\Internal\Server\Stream\StreamFactory;
+use TinyBlocks\Http\Internal\Encoding\JsonDocument;
+use TinyBlocks\Http\Internal\Encoding\ObjectForm;
+use TinyBlocks\Http\Internal\Stream\BufferedStream;
 
 final class DecodedContent implements ResponseContent
 {
@@ -38,7 +40,7 @@ final class DecodedContent implements ResponseContent
 
     public function stream(): StreamInterface
     {
-        return StreamFactory::fromBody(body: $this->content())->write();
+        return BufferedStream::from(content: $this->content());
     }
 
     public function content(): string
@@ -48,7 +50,11 @@ final class DecodedContent implements ResponseContent
         }
 
         try {
-            return json_encode($this->body, DecodedContent::JSON_FLAGS);
+            return JsonDocument::from(
+                flags: DecodedContent::JSON_FLAGS,
+                value: $this->body,
+                objectForm: ObjectForm::RESPONSE
+            )->toString();
         } catch (JsonException $exception) {
             throw ResponseBodyIsNotEncodable::from(exception: $exception);
         }

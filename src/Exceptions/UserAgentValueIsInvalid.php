@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TinyBlocks\Http\Exceptions;
 
 use InvalidArgumentException;
+use SensitiveParameter;
 
 /**
  * Raised when a product token or version token passed to <code>UserAgent::from()</code> contains
@@ -30,7 +31,7 @@ final class UserAgentValueIsInvalid extends InvalidArgumentException implements 
      * @param string $value The offending product or version token, left out of the message.
      * @return UserAgentValueIsInvalid The composed exception describing the invalid token.
      */
-    public static function for(string $value): UserAgentValueIsInvalid
+    public static function for(#[SensitiveParameter] string $value): UserAgentValueIsInvalid
     {
         return new UserAgentValueIsInvalid();
     }

@@ -1,6 +1,6 @@
 {
     "name": "tiny-blocks/http",
-    "description": "Implements PSR-7, PSR-15, PSR-17 and PSR-18 HTTP primitives for PHP, with a fluent response builder, cookies, cache control, and a PSR-18 client facade.",
+    "description": "Typed HTTP for PHP on top of PSR-7 and PSR-18, with a fluent response builder, cookies, cache control, and a client with retries, redirects, and typed failures.",
     "license": "MIT",
     "type": "library",
     "keywords": [
@@ -8,8 +8,6 @@
         "http",
         "psr-7",
         "cookie",
-        "psr-15",
-        "psr-17",
         "psr-18",
         "http-client",
         "http-server",
@@ -34,8 +32,8 @@
         "psr/http-client": "^1.0",
         "psr/http-factory": "^1.1",
         "psr/http-message": "^2.0",
-        "tiny-blocks/collection": "^2.6",
-        "tiny-blocks/mapper": "^3.2",
+        "tiny-blocks/collection": "^2.8",
+        "tiny-blocks/mapper": "^3.5",
         "tiny-blocks/time": "^2.9"
     },
     "require-dev": {
@@ -43,8 +41,8 @@
         "guzzlehttp/guzzle": "^8.3",
         "infection/infection": "^0.35",
         "laminas/laminas-httphandlerrunner": "^2.14",
-        "nyholm/psr7": "^1.8",
-        "phpstan/phpstan": "^2.3",
+        "nyholm/psr7": "^1.8.2",
+        "phpstan/phpstan": "^2.4",
         "phpunit/phpunit": "^13.4",
         "psr/http-server-handler": "^1.0",
         "psr/http-server-middleware": "^1.0",

@@ -6,6 +6,9 @@ namespace TinyBlocks\Http\Internal\Server\Request;
 
 enum FormEncoding: string
 {
+    private const string NUL_BYTE = "\0";
+    private const string ENCODED_NUL_BYTE = '%00';
+
     case MULTIPART = 'multipart/form-data';
     case URL_ENCODED = 'application/x-www-form-urlencoded';
 
@@ -20,7 +23,7 @@ enum FormEncoding: string
             return [];
         }
 
-        parse_str($content, $fields);
+        parse_str(str_replace(self::NUL_BYTE, self::ENCODED_NUL_BYTE, $content), $fields);
 
         return $fields;
     }

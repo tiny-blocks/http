@@ -7,10 +7,12 @@
 * [How to use](#how-to-use)
     + [Server requests](#server-requests)
         - [decode](#decode)
+        - [bodyOrFail](#bodyorfail)
         - [Attribute](#attribute)
         - [route](#route)
         - [query](#query)
         - [header and headers](#header-and-headers)
+        - [cookie](#cookie)
         - [method](#method)
         - [rawBody](#rawbody)
         - [Forwarded](#forwarded)
@@ -24,7 +26,7 @@
         - [ContentType](#contenttype)
         - [CacheControl](#cachecontrol)
         - [MaxAge](#maxage)
-        - [Cookie](#cookie)
+        - [Cookie](#cookie-1)
         - [Deleting a cookie](#deleting-a-cookie)
         - [Link](#link)
     + [Client](#client)
@@ -37,8 +39,10 @@
         - [Transport](#transport)
     + [Client requests](#client-requests)
         - [Creating a request](#creating-a-request)
+        - [withPathParameters](#withpathparameters)
         - [queryParameters](#queryparameters)
         - [withFormBody](#withformbody)
+        - [withObjectBody](#withobjectbody)
         - [Inspecting a request](#inspecting-a-request)
         - [Headers](#headers)
         - [Headerable](#headerable)
@@ -160,8 +164,21 @@ $decoded->uri()->queryParameters()->get(key: 'notify')->toBoolean(); # true
 | `multipart/form-data`               | The fields that the framework parsed.                                              |
 | Any other, or none                  | JSON, up to 64 levels deep. When the body is empty, what the framework parsed.     |
 
-A JSON object or list is read as JSON even when it is declared as a form, which `curl -d` does by default. A body that
-cannot be read is empty, and not an error.
+A JSON object or list is read as JSON even when it is declared as a form, which `curl -d` does by default. **The
+declared type is not checked, so an endpoint that authenticates by cookie needs `SameSite`, a token, or its own check of
+`Content-Type` against a request that another site makes.** A body that cannot be read is empty, and not an error.
+
+#### bodyOrFail
+
+Gives the body like `decode`, but refuses one that cannot be read, such as a truncated JSON. `body` is the same without
+the refusal.
+
+```php
+$request->bodyOrFail()->get(key: 'amount')->toFloat(); # 12.5
+```
+
+Raises `TinyBlocks\Http\Exceptions\RequestBodyIsNotJson` when the body is neither empty, nor a form, nor a JSON object
+or list.
 
 #### Attribute
 
@@ -176,23 +193,29 @@ exception.
 | `toBoolean()` | `false`                                          |
 | `toArray()`   | `[]`, also for a value that is not an array.     |
 
+Each one has a twin that returns null in place of that value, and also for a value of another kind, such as
+`toIntegerOrNull()` for the text `"12abc"`.
+
 ```php
-$decoded->body()->get(key: 'amount')->toInteger();  # 12
-$decoded->body()->get(key: 'missing')->toInteger(); # 0
-Attribute::from(value: 'false')->toBoolean();       # true
+$decoded->body()->get(key: 'amount')->toInteger(); # 12
+Attribute::from(value: 'false')->toBoolean();      # true
+Body::fromArray(data: ['price' => ['value' => 5]])->get(key: 'price')->get(key: 'value')->toInteger(); # 5
 ```
 
 The conversions are the ones of PHP, so the text `"false"` is true and `"12abc"` is 12. Validate what your application
 requires. An integer above `PHP_INT_MAX` keeps every digit in `toString()`, and is `0` in `toInteger()`.
 
+`toInteger()` drops the decimals, so `12.9` is 12. The `1998.9999999999998` that JavaScript computes for `19.99 * 100` is
+1999 in a JSON body, with the default `precision` of PHP, and 1998 in a query or a form. `toIntegerOrNull()` gives null.
+
 #### route
 
 Gives the route parameters. `get` reads one, and `only` reads several at once, by name. A name that does not exist gives
-an empty `Attribute`.
+an empty `Attribute`. `uri` of the request does not read the body.
 
 ```php
-$decoded->uri()->route()->get(key: 'id')->toInteger();                  # 42
-$decoded->uri()->route()->only(keys: ['id', 'slug'])['id']->toString(); # 42
+$request->uri()->route()->get(key: 'id')->toInteger();                  # 42
+$request->uri()->route()->only(keys: ['id', 'slug'])['id']->toString(); # 42
 ```
 
 They are read from the PSR-7 attributes where common routers put them, such as `__route__` in Slim and `_route_params`
@@ -201,7 +224,7 @@ its name:
 
 ```php
 $routed = Server\Request::from(request: $psrRequest->withAttribute('my_route', ['id' => '7']));
-$routed->decode()->uri()->route(name: 'my_route')->get(key: 'id')->toInteger(); # 7
+$routed->uri()->route(name: 'my_route')->get(key: 'id')->toInteger(); # 7
 ```
 
 #### query
@@ -223,6 +246,16 @@ $request->header(name: 'x-trace-id')?->toString(); # abc-123
 $request->headers()->has(name: 'X-Trace-Id');      # true
 ```
 
+#### cookie
+
+Returns one cookie as an `Attribute`, or null when it is absent. Names are case-sensitive, and PHP replaces their dots
+and spaces with underscores.
+
+```php
+$visit = Server\Request::from(request: $psrRequest->withCookieParams(['session' => 'abc123']));
+$visit->cookie(name: 'session')?->toString(); # abc123
+```
+
 #### method
 
 Returns the HTTP method as a case of [Method](#method-1).
@@ -231,7 +264,7 @@ Returns the HTTP method as a case of [Method](#method-1).
 $request->method(); # Method::POST
 ```
 
-Raises `TinyBlocks\Http\Exceptions\MethodIsUnknown` for a method outside the enum, such as `PROPFIND`.
+Raises `MethodIsUnknown` for a method outside the enum, such as `PROPFIND`.
 
 #### rawBody
 
@@ -318,13 +351,14 @@ The interface of these methods is `Server\Responses`.
 #### Response body
 
 The body is written as JSON, and `Content-Type` is `application/json; charset=utf-8` unless you give a
-[ContentType](#contenttype). `noContent` has neither.
+[ContentType](#contenttype). A 1xx, 204, 205, or 304 cannot have content, so it gets neither.
 
 | Body                                                                          | Written as                                                     |
 |-------------------------------------------------------------------------------|----------------------------------------------------------------|
 | Array, number, or boolean                                                     | JSON.                                                          |
 | String                                                                        | The text as it is, without quotes.                             |
 | `Serializable` of [tiny-blocks/mapper](https://github.com/tiny-blocks/mapper) | Its JSON.                                                      |
+| `JsonSerializable` of PHP                                                     | Its JSON, and a text has quotes.                               |
 | Backed enum                                                                   | Its value, in JSON.                                            |
 | Enum without values                                                           | The name of the case, without quotes.                          |
 | Null                                                                          | Nothing, and `Content-Type` is still JSON. Prefer `noContent`. |
@@ -333,16 +367,18 @@ The body is written as JSON, and `Content-Type` is `application/json; charset=ut
 (string)Server\Response::ok(body: ['id' => 42, 'city' => 'São Paulo'])->getBody(); # {"id":42,"city":"São Paulo"}
 ```
 
-An object inside an array is written by `json_encode`, so `JsonSerializable` works there. Invalid UTF-8 is replaced by
-the character U+FFFD.
+An object inside an array is written by `json_encode`, so `JsonSerializable` works there. A `Serializable` without
+`jsonSerialize()` that has only private properties is written as its `toArray()`. **One that also has public properties
+shows only those, so give its `toArray()` instead.** A [collection](https://github.com/tiny-blocks/collection) inside an
+array is written as its elements. Invalid UTF-8 is replaced by the character U+FFFD.
 
-Raises `BodyTypeIsUnsupported` when the body is any other object, and `ResponseBodyIsNotEncodable` when JSON cannot
-represent a value, such as `NAN`.
+Raises `BodyTypeIsUnsupported` when the body is any other value, such as an open file, and `ResponseBodyIsNotEncodable`
+when JSON cannot represent a value, such as `NAN`.
 
 #### withStatus
 
-Replaces the status, with an optional reason phrase. Without one, the phrase is the message of the [Code](#code), or
-empty for a status that the enum does not have.
+Replaces the status, with an optional reason phrase, where line breaks and other control characters become a space.
+Without one, the phrase is the message of the [Code](#code), or empty for a status that the enum does not have.
 
 ```php
 $response->withStatus(299)->getStatusCode();               # 299
@@ -353,15 +389,15 @@ Raises `StatusCodeIsOutOfRange` outside 100 to 599.
 
 #### withProtocolVersion
 
-Replaces the version, which starts as `1.1`. Use it to answer in the version of the request.
+Replaces the version, which starts as `1.1`. The others are `1.0`, `2`, and `3`. An unknown minor version becomes the
+highest known one of the same major.
 
 ```php
-$response->withProtocolVersion($psrRequest->getProtocolVersion())->getProtocolVersion(); # 1.1
-$response->withProtocolVersion('2.0')->getProtocolVersion();                             # 2
+$response->withProtocolVersion('2.0')->getProtocolVersion(); # 2
+$response->withProtocolVersion('1.9')->getProtocolVersion(); # 1.1
 ```
 
-Raises `ProtocolVersionIsUnsupported` for anything but `1.0`, `1.1`, `2`, and `3`. `2.0` and `3.0` are read as `2` and
-`3`.
+Raises `ProtocolVersionIsUnsupported` for any other major version, or a text that is not a version.
 
 #### withHeader and withAddedHeader
 
@@ -378,7 +414,7 @@ These rules apply to every header of a response, also to the ones given at its c
 | Exception                    | Raised when                                                                                                                                                       |
 |------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `HeaderNameIsInvalid`        | The name is empty or has a character that is not allowed, such as a space.                                                                                        |
-| `HeaderValueIsInvalid`       | The value has a control character, such as a line break.                                                                                                          |
+| `HeaderValueIsInvalid`       | The value has a control character, such as a line break, or is not a text, a number, or a list of them.                                                           |
 | `HeaderIsConnectionSpecific` | The header belongs to the web server: `Connection`, `Keep-Alive`, `Proxy-Connection`, `Transfer-Encoding`, `Upgrade`, or `TE` with a value other than `trailers`. |
 
 #### ContentType
@@ -408,25 +444,35 @@ Tells browsers and proxies how to keep the response.
 
 ```php
 $oneHour = ResponseCacheDirectives::maxAge(maxAgeInWholeSeconds: MaxAge::ONE_HOUR);
-$cacheControl = CacheControl::fromResponseDirectives($oneHour, ResponseCacheDirectives::mustRevalidate());
-Server\Response::ok(['id' => 42], $cacheControl)->getHeaderLine('Cache-Control'); # max-age=3600, must-revalidate
+$cacheControl = CacheControl::fromResponseDirectives(ResponseCacheDirectives::private(), $oneHour);
+Server\Response::ok(['id' => 42], $cacheControl)->getHeaderLine('Cache-Control'); # private, max-age=3600
 ```
 
-| `ResponseCacheDirectives`   | Meaning                                                               |
-|-----------------------------|-----------------------------------------------------------------------|
-| `maxAge(...)`               | The response is fresh for this time.                                  |
-| `noCache()`                 | It may be kept, but must be checked with the server before each use.  |
-| `noStore()`                 | It must not be kept at all. Use it for private data.                  |
-| `noTransform()`             | Proxies must not change it.                                           |
-| `mustRevalidate()`          | Once stale, it must not be used without a check.                      |
-| `proxyRevalidate()`         | The same, only for shared caches.                                     |
-| `staleIfErrorFor(seconds:)` | Once stale, it may still be used for this time when the server fails. |
+Give a single directive to the response as it is, without `CacheControl`.
+
+**Without `private()`, a proxy may give the response of one user to another, even when it sets a cookie.** `public()`,
+`sharedMaxAge()`, and `mustRevalidate()` allow it also for a request with `Authorization`.
+
+| `ResponseCacheDirectives`           | Meaning                                                                    |
+|-------------------------------------|----------------------------------------------------------------------------|
+| `maxAge(...)`                       | The response is fresh for this time.                                       |
+| `sharedMaxAge(seconds:)`            | The same, only for shared caches, where it replaces `maxAge`.              |
+| `private()`                         | Only the browser of the user may keep it.                                  |
+| `public()`                          | Any cache may keep it.                                                     |
+| `noCache()`                         | It may be kept, but must be checked with the server before each use.       |
+| `noStore()`                         | It must not be kept at all. Use it for private data.                       |
+| `noTransform()`                     | Proxies must not change it.                                                |
+| `immutable()`                       | While fresh, it does not change, so a reload does not ask for it again.    |
+| `mustRevalidate()`                  | Once stale, it must not be used without a check.                           |
+| `proxyRevalidate()`                 | The same, only for shared caches.                                          |
+| `staleIfErrorFor(seconds:)`         | Once stale, it may still be used for this time when the server fails.      |
+| `staleWhileRevalidateFor(seconds:)` | Once stale, it may still be used for this time while a new one is fetched. |
 
 `staleIfError()` is deprecated, because caches may ignore the directive without its seconds.
 
 #### MaxAge
 
-Names the usual lifetimes, for [CacheControl](#cachecontrol) and [Cookie](#cookie). A number of seconds is accepted in
+Names the usual lifetimes, for [CacheControl](#cachecontrol) and [Cookie](#cookie-1). A number of seconds is accepted in
 the same place.
 
 The cases are `ONE_MINUTE`, `FIVE_MINUTES`, `TEN_MINUTES`, `ONE_HOUR`, `ONE_DAY`, `ONE_WEEK`, `THIRTY_DAYS`, and
@@ -461,18 +507,26 @@ Server\Response::ok(['ok' => true], $lasting)->getHeaderLine('Set-Cookie');
 | `partitioned()`           | Kept apart for each site that embeds yours. Also turns `secure()` on.                                      |
 | `withValue(value:)`       | Replaces the value.                                                                                        |
 
-Raises `InvalidArgumentException` when the name, the value, the path, or the domain has a character that is not allowed,
-or when the name is empty. Encode a value that can have spaces, commas, semicolons, double quotes, or backslashes.
+A name that starts with `__Secure-` or `__Host-` turns `secure()` on, and `__Host-` also sets the path `/`. Browsers
+ignore a `__Host-` cookie with a domain or another path, and any cookie whose name and value pass 4,096 bytes together.
+The domain is a host name only, without scheme, port, or path.
+
+Raises `CookieNameIsInvalid`, `CookieValueIsInvalid`, `CookiePathIsInvalid`, or `CookieDomainIsInvalid`, which are
+`InvalidArgumentException`, for a character that is not allowed, or an empty name. Encode a value that can have spaces,
+commas, semicolons, double quotes, or backslashes.
 
 #### Deleting a cookie
 
-`Cookie::expire` tells the browser to delete a cookie. Give the same path and domain it was created with, or the browser
-keeps it.
+Build the cookie as it was created and call `expired()`, which tells the browser to delete it.
 
 ```php
-Server\Response::noContent(Cookie::expire(name: 'session')->withPath(path: '/'))->getHeaderLine('Set-Cookie');
-# session=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/
+$session = Cookie::create(name: 'session', value: '')->secure()->withPath(path: '/');
+Server\Response::noContent($session->expired())->getHeaderLine('Set-Cookie');
+# session=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; Secure
 ```
+
+`Cookie::expire(name:)` does it from the name alone. Repeat the path, the domain, `partitioned()`, and
+`withSameSite(sameSite: SameSite::NONE)` that the cookie was created with, or the browser keeps it.
 
 #### Link
 
@@ -503,8 +557,8 @@ $http = Http::with(baseUrl: 'https://api.example.com/v1', transport: $transport)
 
 The two lines do the same. The builder of `create` also has the option [withBaseUrlSchemes](#withbaseurlschemes).
 
-Raises `BaseUrlIsInvalid` when the base URL is not `http` or `https`, and `HttpConfigurationInvalid` from `build()` when
-the base URL or the transport is missing.
+Raises `BaseUrlIsInvalid` when the base URL is not `http` or `https`, has no valid host and port, or has a fragment, and
+`HttpConfigurationInvalid` from `build()` when the base URL or the transport is missing.
 
 #### NetworkTransport
 
@@ -569,8 +623,13 @@ $http = Http::with(baseUrl: 'https://api.example.com', transport: $transport, de
 ```
 
 A header of the request wins over a default one, and both win over the ones of the library, which are
-`Accept: application/json` and `Content-Type: application/json`. For a value that changes, use
+`Accept: application/json` and `Content-Type: application/json`. They go with every request, so use `withoutHeader` on
+the request for a server that refuses the type when there is no body. For a value that changes, use
 [HeaderSettingClient](#headersettingclient).
+
+```php
+Client\Request::delete(url: '/charges/1')->withoutHeader(name: 'Content-Type');
+```
 
 #### HeaderSettingClient
 
@@ -578,7 +637,7 @@ Decorates a PSR-18 client and sets headers whose values are read again on every 
 renewed or for a correlation identifier.
 
 ```php
-$token = static fn(): string => sprintf('Bearer %s', file_get_contents('/run/secrets/token'));
+$token = static fn(): string => sprintf('Bearer %s', trim(file_get_contents('/run/secrets/token')));
 $client = Client\HeaderSettingClient::with(client: $guzzle, headerValues: ['Authorization' => $token]);
 ```
 
@@ -662,13 +721,28 @@ Client\Request::post(url: '/charges', body: ['amount' => 1000]);
 Client\Request::for(method: Method::OPTIONS, url: '/charges');
 ```
 
-The URL is sent as given, so encode a value that goes in the path with `rawurlencode()`.
+The URL is sent as given, so a value that goes in the path belongs in [withPathParameters](#withpathparameters).
+Invalid UTF-8 in a JSON body is replaced by the character U+FFFD, and a form keeps the bytes.
 
 Raises these when the request is sent:
 
-- `MalformedPath` when the URL has a scheme, a host, or a control character. A request cannot leave the base URL.
+- `MalformedPath` when the URL has a scheme, a host, or a control character, or goes above the base URL with `..`. A
+  request cannot leave the base URL.
 - `RequestBodyIsNotEncodable` when JSON cannot represent a value of the body, such as `INF`. `encodedBody()` raises it
   too, and [InMemoryTransport](#inmemorytransport) never does.
+
+#### withPathParameters
+
+Writes values in the path, each one in the place of the name in braces. A value is a text, a number, or an enum that has
+values, and it is encoded, so it cannot lead to another path, whatever it has.
+
+```php
+Client\Request::get(url: '/users/{userId}/cards')->withPathParameters(pathParameters: ['userId' => 'a/b']);
+# Sent to /users/a%2Fb/cards
+```
+
+Raises `MalformedPath` when the request is sent and a value is empty, `.`, or `..`, or when the names are not the ones
+in the path.
 
 #### queryParameters
 
@@ -679,7 +753,7 @@ Client\Request::get(url: '/charges?page=2', queryParameters: ['status' => 'paid'
 # Sent to /charges?page=2&status=paid&limit=50
 ```
 
-A name that is also in the URL is sent twice.
+A name that is also in the URL is sent twice. The values are sent as the ones of [withFormBody](#withformbody).
 
 #### withFormBody
 
@@ -698,8 +772,18 @@ $form->encodedBody(); # scope=read+write&force=1
 | An empty string   | `name=`                                           |
 | `['a', 'b']`      | `tags[0]=a&tags[1]=b`, with the brackets encoded. |
 | `['city' => 'X']` | `address[city]=X`, with the brackets encoded.     |
+| A `DateTime`      | Nothing. Give it as text.                         |
 
 Only this method sends a form. An array body with a form `Content-Type` set by hand is still sent as JSON.
+
+#### withObjectBody
+
+Sends the body as a JSON object, also when it has no fields. An empty array body is sent as `[]`, which an API that
+expects an object refuses.
+
+```php
+Client\Request::patch(url: '/charges/1')->withObjectBody(fields: [])->encodedBody(); # {}
+```
 
 #### Inspecting a request
 
@@ -708,10 +792,12 @@ Only this method sends a form. An array body with a form `Content-Type` set by h
 | `url()`, `method()`            | Read the URL and the [Method](#method-1).               |
 | `headers()`                    | Reads the [Headers](#headers).                          |
 | `queryParameters()`            | Reads the parameters given apart from the URL, or null. |
+| `pathParameters()`             | Reads the values given for the path, or null.           |
 | `body()`                       | Reads the body as it was given, or null.                |
 | `encodedBody()`                | Reads the body as it is sent, JSON or form, or null.    |
 | `withUrl(url:)`                | Replaces the URL.                                       |
 | `withHeader(name:, value:)`    | Sets one header.                                        |
+| `withoutHeader(name:)`         | Leaves one header out, also a default one.              |
 | `withMergedHeaders(defaults:)` | Adds the headers that are missing.                      |
 
 ```php
@@ -731,16 +817,17 @@ Client\Request::post(url: '/charges', body: ['amount' => 1000], headers: $header
 $headers->get(name: 'user-agent'); # MyApp
 ```
 
-| Method                                         | Use                                                               |
-|------------------------------------------------|-------------------------------------------------------------------|
-| `from(...)`                                    | Joins [Headerable](#headerable) objects. The last one wins.       |
-| `fromArray(entries:)`, `fromMessage(message:)` | Read them from an array, or from any PSR-7 message.               |
-| `empty()`                                      | Has no headers.                                                   |
-| `get(name:)`, `attribute(name:)`               | Return a value as text or as an [Attribute](#attribute), or null. |
-| `has(name:)`, `toArray()`                      | Tell whether a header is there, and return all of them.           |
-| `with(name:, value:)`                          | Sets one header.                                                  |
-| `mergedWith(other:)`                           | Adds the headers that are missing, and keeps the existing ones.   |
-| `applyTo(message:)`                            | Copies them to a PSR-7 message.                                   |
+| Method                                         | Use                                                                                        |
+|------------------------------------------------|--------------------------------------------------------------------------------------------|
+| `from(...)`                                    | Joins [Headerable](#headerable) objects. The last one wins, and every cookie is kept.      |
+| `fromArray(entries:)`, `fromMessage(message:)` | Read them from an array, or from any PSR-7 message.                                        |
+| `empty()`                                      | Has no headers.                                                                            |
+| `get(name:)`, `attribute(name:)`               | Return a value as text or as an [Attribute](#attribute), or null.                          |
+| `lines(name:)`                                 | Returns the lines of a header. `Set-Cookie` has one for each cookie, and `get` joins them. |
+| `has(name:)`, `toArray()`                      | Tell whether a header is there, and return all of them.                                    |
+| `with(name:, value:)`, `without(name:)`        | Set one header, and remove one.                                                            |
+| `mergedWith(other:)`                           | Adds the headers that are missing, and keeps the existing ones.                            |
+| `applyTo(message:)`                            | Copies them to a PSR-7 message.                                                            |
 
 Raises `HeaderNameIsInvalid` or `HeaderValueIsInvalid`, by the rules of
 [withHeader](#withheader-and-withaddedheader).
@@ -748,7 +835,8 @@ Raises `HeaderNameIsInvalid` or `HeaderValueIsInvalid`, by the rules of
 #### Headerable
 
 The interface of everything that can be given as a header, to a request or to a response. `ContentType`, `CacheControl`,
-`Cookie`, `Link`, `Forwarded`, and `UserAgent` implement it. Implement it to give a type to a header of your own.
+`ResponseCacheDirectives`, `Cookie`, `Link`, `Forwarded`, and `UserAgent` implement it. Implement it to give a type to a
+header of your own.
 
 ```php
 <?php
@@ -846,7 +934,8 @@ $charge->isSuccess();  # true
 ```
 
 `code` raises `StatusCodeIsUnnamed` for a status that the enum does not have, such as the `520` of some proxies. The
-other three accept any status.
+other three accept any status, and so does `recognizedCode`, which gives the code of its class, here
+`Code::INTERNAL_SERVER_ERROR`. Decide with it, and log `statusCode`.
 
 #### body and bodyOrFail
 
@@ -922,10 +1011,14 @@ To read line by line, `stream()->detach()` gives the PHP resource for `fgets`. C
 longer reaches it.
 
 `stream` has no size limit. `content` and `body` read the whole body under the [limit](#response-body-limit), keep it,
-and close the stream.
+and close the stream. **Read a streamed body in one way only:** after `stream` gave a part of it, `content` and `body`
+return only the rest.
 
-Raises `ResponseStreamIsConsumed` when `stream` is called after them, and `ResponseStreamIsClosed` when the body is read
-after `close`.
+**With Guzzle 7 and its `stream` option, a body cut by the network ends without an error.** Compare its size with the
+`Content-Length`, or use Guzzle 8, which raises a failure.
+
+Raises `ResponseStreamIsConsumed` when `stream` is called after them, `ResponseStreamIsClosed` when the body is read
+after `close`, and `ResponseBodyIsIncomplete` when the connection fails while `content` or `body` reads it.
 
 #### raw
 
@@ -979,15 +1072,15 @@ and is one of these:
 
 | Exception            | Cause                                                     |
 |----------------------|-----------------------------------------------------------|
-| `HttpNetworkFailed`  | DNS, refused connection, or timeout.                      |
+| `HttpNetworkFailed`  | DNS, refused or lost connection, or timeout.              |
 | `HttpRequestInvalid` | The client refused the request, or could not complete it. |
 | `HttpRequestFailed`  | Any other failure of the client.                          |
 
 The exceptions of [RedirectPolicy](#redirectpolicy) are not a `TransportFailure`.
 
 Messages and `reason()` are safe to log, because a URL in them has no user, password, query, or fragment, and a refused
-header value is never shown. `url()`, `getRequest()`, and the message of `getPrevious()` can have the complete URL, so
-keep them out of logs.
+header value is never shown. Control characters are written as escapes, such as `\x0A`. `url()`, `getRequest()`, and the
+message of `getPrevious()` can have the complete URL, so keep them out of logs.
 
 ### Redirects
 
@@ -1086,6 +1179,8 @@ When the attempts end, the last response is returned or the last failure is rais
 each attempt, so the total time can reach the attempts times the timeout, plus the waits. A request whose body cannot be
 rewound is sent once.
 
+Each call changes the builder itself, so create one for each client.
+
 Raises `ClientNotConfigured` from `build()` without `withClient`. In the short examples below, `$builder` is
 `RetryingClient::create()->withClient(client: $guzzle)`.
 
@@ -1099,9 +1194,9 @@ $builder->withMaxAttempts(maxAttempts: 2)->build();
 
 #### withIdempotentRequestsOnly
 
-Retries only the requests that are safe to repeat: `GET`, `HEAD`, `PUT`, `DELETE`, `OPTIONS`, `TRACE`, and any request
-with an `Idempotency-Key` header, which the server must support. Any other is sent once. A client that is already built
-has the same method, which returns a copy.
+Retries only the requests that are safe to repeat: `GET`, `HEAD`, `PUT`, `DELETE`, `OPTIONS`, `TRACE`, `QUERY`, and any
+request with an `Idempotency-Key` header, which the server must support. Any other is sent once. A client that is
+already built has the same method, which returns a copy.
 
 ```php
 $builder->withIdempotentRequestsOnly()->build();
@@ -1269,12 +1364,13 @@ Code::tryFromNullable(code: 299); # null
 
 #### Method
 
-An enum with the HTTP methods: `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `TRACE`, and `CONNECT`.
+An enum with the HTTP methods: `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `TRACE`, `CONNECT`, and
+`QUERY`.
 
-| Method           | True when                                                     | Cases                             |
-|------------------|---------------------------------------------------------------|-----------------------------------|
-| `isSafe()`       | The request only reads.                                       | `GET`, `HEAD`, `OPTIONS`, `TRACE` |
-| `isIdempotent()` | Sending it twice leaves the server in the same state as once. | The safe ones, `PUT`, `DELETE`    |
+| Method           | True when                                                     | Cases                                      |
+|------------------|---------------------------------------------------------------|--------------------------------------------|
+| `isSafe()`       | The request only reads.                                       | `GET`, `HEAD`, `OPTIONS`, `TRACE`, `QUERY` |
+| `isIdempotent()` | Sending it twice leaves the server in the same state as once. | The safe ones, `PUT`, `DELETE`             |
 
 ```php
 Method::PUT->isSafe();       # false

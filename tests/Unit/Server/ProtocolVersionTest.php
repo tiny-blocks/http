@@ -59,26 +59,39 @@ final class ProtocolVersionTest extends TestCase
     public static function supportedVersionProvider(): array
     {
         return [
-            'HTTP/1.0'      => ['version' => '1.0', 'expected' => '1.0'],
-            'HTTP/1.1'      => ['version' => '1.1', 'expected' => '1.1'],
-            'HTTP/2'        => ['version' => '2', 'expected' => '2'],
-            'HTTP/2 as 2.0' => ['version' => '2.0', 'expected' => '2'],
-            'HTTP/3'        => ['version' => '3', 'expected' => '3'],
-            'HTTP/3 as 3.0' => ['version' => '3.0', 'expected' => '3']
+            'HTTP/1.0'             => ['version' => '1.0', 'expected' => '1.0'],
+            'HTTP/1.1'             => ['version' => '1.1', 'expected' => '1.1'],
+            'HTTP/2'               => ['version' => '2', 'expected' => '2'],
+            'HTTP/2 as 2.0'        => ['version' => '2.0', 'expected' => '2'],
+            'HTTP/3'               => ['version' => '3', 'expected' => '3'],
+            'HTTP/3 as 3.0'        => ['version' => '3.0', 'expected' => '3'],
+            'Unknown HTTP/1 minor' => ['version' => '1.9', 'expected' => '1.1'],
+            'Unknown HTTP/2 minor' => ['version' => '2.1', 'expected' => '2'],
+            'Unknown HTTP/3 minor' => ['version' => '3.7', 'expected' => '3']
         ];
     }
 
     public static function unsupportedVersionProvider(): array
     {
         return [
-            'Empty version'        => ['version' => ''],
-            'HTTP/0.9'             => ['version' => '0.9'],
-            'Unknown minor'        => ['version' => '1.2'],
-            'Unknown HTTP/2 minor' => ['version' => '2.1'],
-            'Unknown major'        => ['version' => '4'],
-            'With the prefix'      => ['version' => 'HTTP/1.1'],
-            'With trailing space'  => ['version' => '1.1 '],
-            'Ending in LF'         => ['version' => "1.1\n"]
+            'Empty version'       => ['version' => ''],
+            'HTTP/0.9'            => ['version' => '0.9'],
+            'HTTP/1 alone'        => ['version' => '1'],
+            'HTTP/1 with a dot'   => ['version' => '1.'],
+            'HTTP/2 with a dot'   => ['version' => '2.'],
+            'Unknown major'       => ['version' => '4'],
+            'HTTP/1 in two parts' => ['version' => '1x1'],
+            'Two-digit minor'     => ['version' => '1.10'],
+            'Two-digit major'     => ['version' => '11.1'],
+            'Two-digit HTTP/2'    => ['version' => '2.10'],
+            'Two-digit HTTP/3'    => ['version' => '3.10'],
+            'HTTP/2 as 12'        => ['version' => '12'],
+            'HTTP/3 as 13'        => ['version' => '13'],
+            'With the prefix'     => ['version' => 'HTTP/1.1'],
+            'With trailing space' => ['version' => '1.1 '],
+            'HTTP/1 ending in LF' => ['version' => "1.1\n"],
+            'HTTP/2 ending in LF' => ['version' => "2\n"],
+            'HTTP/3 ending in LF' => ['version' => "3\n"]
         ];
     }
 }

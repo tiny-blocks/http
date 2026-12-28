@@ -66,6 +66,30 @@ final class ResponseBodyCeilingTest extends TestCase
         self::assertSame(['id' => 1, 'name' => 'dragon'], $response->body()->toArray());
     }
 
+    public function testFromWhenCeilingIsNegativeAndBodyIsEmptyThenAcceptsIt(): void
+    {
+        /** @Given a response without a body */
+        $psrResponse = $this->factory->createResponse(204);
+
+        /** @When wrapping it with a ceiling below zero */
+        $response = Response::from(response: $psrResponse, maxBytes: -1);
+
+        /** @Then the empty body is accepted */
+        self::assertSame('', $response->content());
+    }
+
+    public function testFromWhenCeilingIsTheLargestIntegerThenReadsTheWholeBody(): void
+    {
+        /** @Given a response with a body */
+        $psrResponse = $this->factory->createResponse()->withBody($this->factory->createStream('{"id":1}'));
+
+        /** @When wrapping it with no practical ceiling */
+        $response = Response::from(response: $psrResponse, maxBytes: PHP_INT_MAX);
+
+        /** @Then the whole body is read */
+        self::assertSame('{"id":1}', $response->content());
+    }
+
     public function testFromWhenChunkedStreamGivenThenNeverRequestsBeyondCeiling(): void
     {
         /** @Given a twenty byte payload */
@@ -134,5 +158,18 @@ final class ResponseBodyCeilingTest extends TestCase
 
         /** @When decoding a body from a response carrying that stream */
         Body::fromResponse(response: $this->factory->createResponse()->withBody($stream), maxBytes: 3);
+    }
+
+    public function testFromWhenCeilingIsNegativeAndBodyIsNotEmptyThenThrowsResponseBodyTooLarge(): void
+    {
+        /** @Given a response with a body */
+        $psrResponse = $this->factory->createResponse()->withBody($this->factory->createStream('a'));
+
+        /** @Then the ceiling is reported as zero */
+        $this->expectException(ResponseBodyTooLarge::class);
+        $this->expectExceptionMessage('Response body exceeds the maximum of 0 bytes.');
+
+        /** @When wrapping it with a ceiling below zero */
+        Response::from(response: $psrResponse, maxBytes: -1);
     }
 }

@@ -303,6 +303,26 @@ final class CodeTest extends TestCase
                 'code'     => Code::CREATED,
                 'expected' => 'Created'
             ],
+            'URI Too Long message'                    => [
+                'code'     => Code::URI_TOO_LONG,
+                'expected' => 'URI Too Long'
+            ],
+            'Multi-Status message'                    => [
+                'code'     => Code::MULTI_STATUS,
+                'expected' => 'Multi-Status'
+            ],
+            'Content Too Large message'               => [
+                'code'     => Code::PAYLOAD_TOO_LARGE,
+                'expected' => 'Content Too Large'
+            ],
+            'Unprocessable Content message'           => [
+                'code'     => Code::UNPROCESSABLE_ENTITY,
+                'expected' => 'Unprocessable Content'
+            ],
+            'HTTP Version Not Supported message'      => [
+                'code'     => Code::HTTP_VERSION_NOT_SUPPORTED,
+                'expected' => 'HTTP Version Not Supported'
+            ],
             'IM Used message'                         => [
                 'code'     => Code::IM_USED,
                 'expected' => 'IM Used'
@@ -323,9 +343,9 @@ final class CodeTest extends TestCase
                 'code'     => Code::INTERNAL_SERVER_ERROR,
                 'expected' => 'Internal Server Error'
             ],
-            'Non Authoritative Information message'   => [
+            'Non-Authoritative Information message'   => [
                 'code'     => Code::NON_AUTHORITATIVE_INFORMATION,
-                'expected' => 'Non Authoritative Information'
+                'expected' => 'Non-Authoritative Information'
             ],
             'Proxy Authentication Required message'   => [
                 'code'     => Code::PROXY_AUTHENTICATION_REQUIRED,

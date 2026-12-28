@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http;
 
+use SensitiveParameter;
 use TinyBlocks\Http\Exceptions\LinkUriIsInvalid;
 
 /**
@@ -25,7 +26,7 @@ final readonly class Link implements Headerable
      * @return Link A Link carrying the single web link.
      * @throws LinkUriIsInvalid If the URI is blank or carries a CR, LF, or angle bracket.
      */
-    public static function to(string $uri, LinkRelation $relation): Link
+    public static function to(#[SensitiveParameter] string $uri, LinkRelation $relation): Link
     {
         return new Link(links: [])->and(uri: $uri, relation: $relation);
     }
@@ -38,7 +39,7 @@ final readonly class Link implements Headerable
      * @return Link A new Link carrying every existing web link followed by the appended one.
      * @throws LinkUriIsInvalid If the URI is blank or carries a CR, LF, or angle bracket.
      */
-    public function and(string $uri, LinkRelation $relation): Link
+    public function and(#[SensitiveParameter] string $uri, LinkRelation $relation): Link
     {
         if (trim($uri) === '' || preg_match('/[\r\n<>]/', $uri) === 1) {
             throw LinkUriIsInvalid::for(uri: $uri);

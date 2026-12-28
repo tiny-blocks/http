@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http;
 
+use SensitiveParameter;
 use TinyBlocks\Http\Exceptions\UserAgentProductIsEmpty;
 use TinyBlocks\Http\Exceptions\UserAgentValueIsInvalid;
 use TinyBlocks\Http\Internal\Client\UserAgentProduct;
@@ -33,8 +34,10 @@ final readonly class UserAgent implements Headerable
      * @throws UserAgentValueIsInvalid When the product or version contains control characters or a forward slash
      *                                 (product only).
      */
-    public static function from(string $product, ?string $version = null): UserAgent
-    {
+    public static function from(
+        #[SensitiveParameter] string $product,
+        #[SensitiveParameter] ?string $version = null
+    ): UserAgent {
         return new UserAgent(
             product: UserAgentProduct::from(value: $product),
             version: UserAgentVersion::from(value: $version)

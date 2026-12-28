@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace Test\TinyBlocks\Http\Unit\Server;
 
+use GuzzleHttp\Psr7\NoSeekStream;
+use GuzzleHttp\Psr7\Utils;
+use JsonException;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use TinyBlocks\Http\Exceptions\MethodIsUnknown;
+use TinyBlocks\Http\Exceptions\RequestBodyIsNotJson;
 use TinyBlocks\Http\Method;
 use TinyBlocks\Http\Server\Request;
 
@@ -19,6 +23,37 @@ final class RequestTest extends TestCase
     protected function setUp(): void
     {
         $this->factory = new Psr17Factory();
+    }
+
+    #[DataProvider('absentCookies')]
+    public function testCookieWhenAbsentThenReturnsNull(array $cookies): void
+    {
+        /** @Given a server request without the looked-up cookie */
+        $serverRequest = new ServerRequest(method: 'GET', uri: 'https://api.example.com')
+            ->withCookieParams($cookies);
+
+        /** @When the cookie is read */
+        $cookie = Request::from(request: $serverRequest)->cookie(name: 'session');
+
+        /** @Then null is returned */
+        self::assertNull($cookie);
+    }
+
+    #[DataProvider('cookieValues')]
+    public function testCookieWhenPresentThenExposesItsValue(string|array $value, string $text, array $entries): void
+    {
+        /** @Given a server request carrying a cookie */
+        $serverRequest = new ServerRequest(method: 'GET', uri: 'https://api.example.com')
+            ->withCookieParams(['session' => $value]);
+
+        /** @When the cookie is read */
+        $cookie = Request::from(request: $serverRequest)->cookie(name: 'session');
+
+        /** @Then its text is exposed */
+        self::assertSame($text, $cookie?->toString());
+
+        /** @And its entries are exposed */
+        self::assertSame($entries, $cookie->toArray());
     }
 
     public function testDecodeWhenUriGivenThenExposesAsString(): void
@@ -42,6 +77,20 @@ final class RequestTest extends TestCase
         /** @When asking for a header that is not present */
         /** @Then null is returned */
         self::assertNull(Request::from(request: $serverRequest)->header(name: 'X-Missing'));
+    }
+
+    #[DataProvider('unreadableBodies')]
+    public function testBodyWhenTheBodyIsUnreadableThenIsEmpty(string $content): void
+    {
+        /** @Given a server request whose body is not a JSON object or array */
+        $serverRequest = new ServerRequest(method: 'POST', uri: 'https://api.example.com/dragons')
+            ->withBody($this->factory->createStream($content));
+
+        /** @When the body is read */
+        $body = Request::from(request: $serverRequest)->body();
+
+        /** @Then it is empty */
+        self::assertSame([], $body->toArray());
     }
 
     public function testOnlyWhenNoKeysGivenThenReturnsEmptyMap(): void
@@ -192,6 +241,20 @@ final class RequestTest extends TestCase
         self::assertSame('dragon-id', $actual->toString());
     }
 
+    public function testBodyWhenJsonIsDeclaredAsTextThenExposesItsFields(): void
+    {
+        /** @Given a server request whose JSON is declared as plain text */
+        $serverRequest = new ServerRequest(method: 'POST', uri: 'https://api.example.com/dragons')
+            ->withHeader('Content-Type', 'text/plain')
+            ->withBody($this->factory->createStream('{"name":"Hydra"}'));
+
+        /** @When the body is read */
+        $body = Request::from(request: $serverRequest)->body();
+
+        /** @Then its fields are exposed */
+        self::assertSame(['name' => 'Hydra'], $body->toArray());
+    }
+
     public function testDecodeWhenStreamAdvancedThenStillParsesFromStart(): void
     {
         /** @Given a seekable stream advanced past its start */
@@ -240,6 +303,28 @@ final class RequestTest extends TestCase
 
         /** @Then the multi-value header line is folded with a comma separator */
         self::assertSame('application/json, text/html', $actual->get('Accept'));
+    }
+
+    #[DataProvider('readableBodies')]
+    public function testBodyOrFailWhenTheBodyIsReadableThenExposesItsFields(
+        string $content,
+        ?array $fields,
+        array $expected,
+        ?string $contentType
+    ): void {
+        /** @Given a server request carrying a readable body */
+        $serverRequest = new ServerRequest(
+            method: 'POST',
+            uri: 'https://api.example.com/dragons',
+            headers: array_filter(['Content-Type' => $contentType]),
+            body: $this->factory->createStream($content)
+        )->withParsedBody($fields);
+
+        /** @When the body is read strictly */
+        $body = Request::from(request: $serverRequest)->bodyOrFail();
+
+        /** @Then its fields are exposed */
+        self::assertSame($expected, $body->toArray());
     }
 
     public function testDecodeWhenInvalidJsonBodyGivenThenReturnsEmptyArray(): void
@@ -335,6 +420,25 @@ final class RequestTest extends TestCase
         self::assertSame('', $actual['missing']->toString());
     }
 
+    public function testUriWhenARouteParameterIsReadThenTheBodyIsNotConsumed(): void
+    {
+        /** @Given a body that can be read only once */
+        $upload = new NoSeekStream(Utils::streamFor('{"name":"Hydra"}'));
+
+        /** @And a server request carrying it and a route parameter */
+        $serverRequest = new ServerRequest(method: 'PUT', uri: 'https://api.example.com/dragons/42', body: $upload)
+            ->withAttribute('__route__', ['id' => '42']);
+
+        /** @When the route parameter is read */
+        $id = Request::from(request: $serverRequest)->uri()->route()->get(key: 'id');
+
+        /** @Then the parameter is exposed */
+        self::assertSame(42, $id->toInteger());
+
+        /** @And the whole body can still be read */
+        self::assertSame('{"name":"Hydra"}', $upload->getContents());
+    }
+
     public function testDecodeWhenBodyIsJsonAndAlsoParsedThenTheRawBodyIsUsed(): void
     {
         /** @Given a server request whose JSON body was also parsed by the framework */
@@ -404,6 +508,19 @@ final class RequestTest extends TestCase
 
         /** @And a subsequent decode still reads the full body */
         self::assertSame('Hydra', $request->decode()->body()->get(key: 'name')->toString());
+    }
+
+    public function testUriWhenTheRouteIsNamedThenTheKnownAttributesAreIgnored(): void
+    {
+        /** @Given a server request with parameters only under a known attribute */
+        $serverRequest = new ServerRequest(method: 'GET', uri: 'https://api.example.com')
+            ->withAttribute('_route_params', ['id' => '42']);
+
+        /** @When the parameter is read from another attribute */
+        $id = Request::from(request: $serverRequest)->uri()->route(name: 'my_route')->get(key: 'id');
+
+        /** @Then it is absent */
+        self::assertSame('', $id->toString());
     }
 
     public function testDecodeWhenRouteObjectExposesPublicPropertyThenResolvesIt(): void
@@ -488,6 +605,21 @@ final class RequestTest extends TestCase
         self::assertSame('{ "name" : "Hydra" }', $actual);
     }
 
+    #[DataProvider('unreadableBodies')]
+    public function testBodyOrFailWhenTheBodyIsUnreadableThenRequestBodyIsNotJson(string $content): void
+    {
+        /** @Given a server request whose body is not a JSON object or array */
+        $serverRequest = new ServerRequest(method: 'POST', uri: 'https://api.example.com/dragons')
+            ->withBody($this->factory->createStream($content));
+
+        /** @Then the body is refused without being repeated */
+        $this->expectException(RequestBodyIsNotJson::class);
+        $this->expectExceptionMessageMatches('/^Request body is not a JSON object or array\.$/D');
+
+        /** @When the body is read strictly */
+        Request::from(request: $serverRequest)->bodyOrFail();
+    }
+
     public function testHeadersWhenMessageHasHeaderThenExposesItCaseInsensitively(): void
     {
         /** @Given a server request carrying a Content-Type header */
@@ -550,6 +682,22 @@ final class RequestTest extends TestCase
 
         /** @Then the body gracefully returns an empty array */
         self::assertSame([], $decoded->body()->toArray());
+    }
+
+    public function testBodyOrFailWhenTheDecoderFailsThenItsFailureIsThePreviousOne(): void
+    {
+        /** @Given a server request whose JSON was truncated */
+        $serverRequest = new ServerRequest(method: 'POST', uri: 'https://api.example.com/dragons')
+            ->withBody($this->factory->createStream('{"name":"Hydra"'));
+
+        try {
+            /** @When the body is read strictly */
+            Request::from(request: $serverRequest)->bodyOrFail();
+            self::fail('RequestBodyIsNotJson was expected.');
+        } catch (RequestBodyIsNotJson $exception) {
+            /** @Then the failure of the decoder is preserved */
+            self::assertInstanceOf(JsonException::class, $exception->getPrevious());
+        }
     }
 
     public function testDecodeWhenNoRouteAttributesGivenThenSafeDefaultsAreReturned(): void
@@ -638,6 +786,20 @@ final class RequestTest extends TestCase
         self::assertSame('fire-dragon', $route->get(key: 'slug')->toString());
     }
 
+    public function testUriWhenTheFirstRouteParametersLackTheKeyThenTheNextOnesAreIgnored(): void
+    {
+        /** @Given a server request with parameters under two known attributes */
+        $serverRequest = new ServerRequest(method: 'GET', uri: 'https://api.example.com')
+            ->withAttribute('_route_params', ['id' => '42'])
+            ->withAttribute('route', ['slug' => 'fire-dragon']);
+
+        /** @When a parameter that only the second one has is read */
+        $slug = Request::from(request: $serverRequest)->uri()->route()->get(key: 'slug');
+
+        /** @Then it is absent */
+        self::assertSame('', $slug->toString());
+    }
+
     public function testDecodeWhenSymfonyStyleRouteParamsGivenThenResolvesWithExplicitName(): void
     {
         /** @Given Symfony stores route params under _route_params */
@@ -668,6 +830,49 @@ final class RequestTest extends TestCase
 
         /** @Then the converted value matches the expected one */
         self::assertSame($expected, $actual);
+    }
+
+    #[DataProvider('routesReadThroughMagicMethods')]
+    public function testUriWhenTheRouteExposesParametersThroughMagicMethodsThenResolvesThem(object $route): void
+    {
+        /** @Given a server request whose route answers for its hidden parameters */
+        $serverRequest = new ServerRequest(method: 'GET', uri: 'https://api.example.com')
+            ->withAttribute('__route__', $route);
+
+        /** @When the parameter is read */
+        $id = Request::from(request: $serverRequest)->uri()->route()->get(key: 'id');
+
+        /** @Then the parameter of the route is exposed */
+        self::assertSame('from-route', $id->toString());
+    }
+
+    #[DataProvider('routesWithUnreadableMembers')]
+    public function testUriWhenTheRouteHidesItsParametersThenTheAttributeWithThatNameIsUsed(object $route): void
+    {
+        /** @Given a server request whose route hides its parameters, and with the parameter as an attribute too */
+        $serverRequest = new ServerRequest(method: 'GET', uri: 'https://api.example.com')
+            ->withAttribute('__route__', $route)
+            ->withAttribute('id', 'from-attribute');
+
+        /** @When the parameter is read */
+        $id = Request::from(request: $serverRequest)->uri()->route()->get(key: 'id');
+
+        /** @Then the attribute with its name is the one exposed */
+        self::assertSame('from-attribute', $id->toString());
+    }
+
+    public function testUriWhenTheRouteParameterIsNullThenTheAttributeWithThatNameIsIgnored(): void
+    {
+        /** @Given a server request whose optional route parameter is null, and with an attribute of the same name */
+        $serverRequest = new ServerRequest(method: 'GET', uri: 'https://api.example.com')
+            ->withAttribute('__route__', ['page' => null])
+            ->withAttribute('page', '7');
+
+        /** @When the parameter is read */
+        $page = Request::from(request: $serverRequest)->uri()->route()->get(key: 'page');
+
+        /** @Then the null of the route is the one exposed */
+        self::assertSame(0, $page->toInteger());
     }
 
     public function testDecodeWhenRouteObjectExposesNonArrayMethodAndPropertyThenFallsBackToEmpty(): void
@@ -714,6 +919,12 @@ final class RequestTest extends TestCase
                 'expected'    => ['name' => 'Hydra', 'age' => '3'],
                 'contentType' => 'application/x-www-form-urlencoded'
             ],
+            'URL-encoded with a NUL byte'           => [
+                'content'     => "name=Hydra&note=a\0b&age=3",
+                'fields'      => null,
+                'expected'    => ['name' => 'Hydra', 'note' => "a\0b", 'age' => '3'],
+                'contentType' => 'application/x-www-form-urlencoded'
+            ],
             'URL-encoded that nothing parsed'       => [
                 'content'     => 'name=Hydra+the+First&skills%5B%5D=Fire&skills%5B%5D=Flight',
                 'fields'      => null,
@@ -747,6 +958,87 @@ final class RequestTest extends TestCase
         ];
     }
 
+    public static function cookieValues(): array
+    {
+        return [
+            'Text'           => ['value' => 'abc123', 'text' => 'abc123', 'entries' => []],
+            'Empty text'     => ['value' => '', 'text' => '', 'entries' => []],
+            'Nested entries' => ['value' => ['id' => '7'], 'text' => '', 'entries' => ['id' => '7']]
+        ];
+    }
+
+    public static function absentCookies(): array
+    {
+        return [
+            'No cookies'           => ['cookies' => []],
+            'Another cookie'       => ['cookies' => ['theme' => 'dark']],
+            'Name in another case' => ['cookies' => ['Session' => 'abc123']]
+        ];
+    }
+
+    public static function readableBodies(): array
+    {
+        return [
+            'JSON'                              => [
+                'content'     => '{"name":"Hydra"}',
+                'fields'      => null,
+                'expected'    => ['name' => 'Hydra'],
+                'contentType' => 'application/json'
+            ],
+            'JSON without a type'               => [
+                'content'     => '{"name":"Hydra"}',
+                'fields'      => null,
+                'expected'    => ['name' => 'Hydra'],
+                'contentType' => null
+            ],
+            'JSON declared as URL-encoded'      => [
+                'content'     => '{"name":"Hydra"}',
+                'fields'      => ['{"name":"Hydra"}' => ''],
+                'expected'    => ['name' => 'Hydra'],
+                'contentType' => 'application/x-www-form-urlencoded'
+            ],
+            'Empty body'                        => [
+                'content'     => '',
+                'fields'      => null,
+                'expected'    => [],
+                'contentType' => 'application/json'
+            ],
+            'Empty body with parsed fields'     => [
+                'content'     => '',
+                'fields'      => ['name' => 'Hydra'],
+                'expected'    => ['name' => 'Hydra'],
+                'contentType' => 'application/json'
+            ],
+            'URL-encoded that nothing parsed'   => [
+                'content'     => 'name=Hydra',
+                'fields'      => null,
+                'expected'    => ['name' => 'Hydra'],
+                'contentType' => 'application/x-www-form-urlencoded'
+            ],
+            'Multipart parsed by the framework' => [
+                'content'     => "--b\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nHydra\r\n--b--",
+                'fields'      => ['name' => 'Hydra'],
+                'expected'    => ['name' => 'Hydra'],
+                'contentType' => 'multipart/form-data; boundary=b'
+            ]
+        ];
+    }
+
+    public static function unreadableBodies(): array
+    {
+        return [
+            'Null'                => ['content' => 'null'],
+            'Number'              => ['content' => '42'],
+            'HTML page'           => ['content' => '<h1>Bad gateway</h1>'],
+            'Trailing comma'      => ['content' => '{"name":"Hydra",}'],
+            'Truncated JSON'      => ['content' => '{"name":"Hydra"'],
+            'Invalid UTF-8'       => ['content' => "{\"name\":\"\xE9\"}"],
+            'Byte order mark'     => ['content' => "\u{FEFF}{\"name\":\"Hydra\"}"],
+            'Nested too deeply'   => ['content' => sprintf('%s%s', str_repeat('[', 65), str_repeat(']', 65))],
+            'Form without a type' => ['content' => 'name=Hydra']
+        ];
+    }
+
     public static function httpMethodsProvider(): array
     {
         return [
@@ -755,10 +1047,58 @@ final class RequestTest extends TestCase
             'POST method'    => ['POST', Method::POST],
             'HEAD method'    => ['HEAD', Method::HEAD],
             'PATCH method'   => ['PATCH', Method::PATCH],
+            'QUERY method'   => ['QUERY', Method::QUERY],
             'TRACE method'   => ['TRACE', Method::TRACE],
             'DELETE method'  => ['DELETE', Method::DELETE],
             'OPTIONS method' => ['OPTIONS', Method::OPTIONS],
             'CONNECT method' => ['CONNECT', Method::CONNECT]
+        ];
+    }
+
+    public static function routesWithUnreadableMembers(): array
+    {
+        return [
+            'Private accessor'         => [
+                'route' => new class {
+                    public function getId(): string
+                    {
+                        return $this->getParams()['id'];
+                    }
+
+                    private function getParams(): array
+                    {
+                        return ['id' => 'from-route'];
+                    }
+                }
+            ],
+            'Private property'         => [
+                'route' => new class {
+                    private array $params = ['id' => 'from-route'];
+
+                    public function getId(): string
+                    {
+                        return $this->params['id'];
+                    }
+                }
+            ],
+            'Uninitialized property'   => [
+                'route' => new class {
+                    public array $params;
+                }
+            ],
+            'Undeclared magic members' => [
+                'route' => new class {
+                    public function __get(string $name): array
+                    {
+                        return ['id' => $name];
+                    }
+
+                    public function __call(string $name, array $arguments): array
+                    {
+                        return ['id' => $name, 'arguments' => $arguments];
+                    }
+                }
+            ]
         ];
     }
 
@@ -815,6 +1155,53 @@ final class RequestTest extends TestCase
                 '9223372036854775808'
             ],
             'Float above the native range conversion toInteger'           => ['id', 1.0E+30, 'toInteger', 0],
+            'Float below the native range conversion toInteger'           => ['id', -1.0E+30, 'toInteger', 0],
+            'Float just above the native range conversion toInteger'      => ['id', (2.0 ** 63), 'toInteger', 0],
+            'Float just below the native range conversion toInteger'      => [
+                'id',
+                -9223372036854777856.0,
+                'toInteger',
+                0
+            ],
+            'Lowest integer as a float conversion toInteger'              => [
+                'id',
+                -9223372036854775808.0,
+                'toInteger',
+                PHP_INT_MIN
+            ],
+            'Float with many digits conversion toString'                  => [
+                'amount',
+                1234567890123.45,
+                'toString',
+                '1234567890123.45'
+            ],
+            'Float with decimals conversion toInteger'                    => ['amount', 12.9, 'toInteger', 12],
+            'Float that a client computed conversion toInteger'           => [
+                'amount',
+                1998.9999999999998,
+                'toInteger',
+                1999
+            ],
+            'Text that a client computed conversion toInteger'            => [
+                'amount',
+                '1998.9999999999998',
+                'toInteger',
+                1998
+            ],
+            'Float with more digits than PHP writes conversion toInteger' => [
+                'amount',
+                123456789012345.95,
+                'toInteger',
+                123456789012345
+            ],
+            'Float with a large whole part conversion toString'           => [
+                'amount',
+                100000000000000.0,
+                'toString',
+                '100000000000000'
+            ],
+            'Float with an exponent conversion toString'                  => ['amount', 1.5E-7, 'toString', '1.5E-7'],
+            'Float without an end conversion toString'                    => ['amount', INF, 'toString', 'INF'],
             'Integer attribute conversion toString'                       => ['id', 123, 'toString', '123'],
             'Integer attribute conversion toFloat'                        => ['id', 123, 'toFloat', 123.0],
             'Integer attribute conversion toBoolean'                      => ['id', 123, 'toBoolean', true],
@@ -825,6 +1212,35 @@ final class RequestTest extends TestCase
             'Non-scalar attribute conversion toInteger defaults to 0'     => ['meta', ['x' => 1], 'toInteger', 0],
             'Non-scalar attribute conversion toString defaults to empty'  => ['meta', ['x' => 1], 'toString', ''],
             'Non-scalar attribute conversion toBoolean defaults to false' => ['meta', ['x' => 1], 'toBoolean', false]
+        ];
+    }
+
+    public static function routesReadThroughMagicMethods(): array
+    {
+        return [
+            'Private accessor' => [
+                'route' => new class {
+                    private function getParams(): array
+                    {
+                        return ['id' => 'from-route'];
+                    }
+
+                    public function __call(string $name, array $arguments): array
+                    {
+                        return $this->{$name}(...$arguments);
+                    }
+                }
+            ],
+            'Private property' => [
+                'route' => new class {
+                    private array $params = ['id' => 'from-route'];
+
+                    public function __get(string $name): array
+                    {
+                        return $name === 'params' ? $this->params : [];
+                    }
+                }
+            ]
         ];
     }
 }

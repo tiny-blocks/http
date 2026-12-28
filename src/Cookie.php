@@ -4,28 +4,30 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http;
 
-use DateTimeImmutable;
 use DateTimeInterface;
-use DateTimeZone;
-use TinyBlocks\Http\Internal\MaxAgeSeconds;
+use SensitiveParameter;
+use TinyBlocks\Http\Exceptions\CookieDomainIsInvalid;
+use TinyBlocks\Http\Exceptions\CookieNameIsInvalid;
+use TinyBlocks\Http\Exceptions\CookiePathIsInvalid;
+use TinyBlocks\Http\Exceptions\CookieValueIsInvalid;
+use TinyBlocks\Http\Internal\Server\Cookies\CookieAttributes;
 use TinyBlocks\Http\Internal\Server\Cookies\CookieDomain;
 use TinyBlocks\Http\Internal\Server\Cookies\CookieName;
 use TinyBlocks\Http\Internal\Server\Cookies\CookiePath;
 use TinyBlocks\Http\Internal\Server\Cookies\CookieValue;
-use TinyBlocks\Http\Internal\Server\Cookies\SetCookieHeader;
-use TinyBlocks\Http\Internal\Server\Exceptions\CookieDomainIsInvalid;
-use TinyBlocks\Http\Internal\Server\Exceptions\CookieNameIsInvalid;
-use TinyBlocks\Http\Internal\Server\Exceptions\CookiePathIsInvalid;
-use TinyBlocks\Http\Internal\Server\Exceptions\CookieValueIsInvalid;
 
 /**
  * HTTP Set-Cookie header value carrying a name, value, and optional attributes.
  *
- * Instances are immutable; each mutating operation returns a new Cookie with the replaced
+ * Instances are immutable. Each mutating operation returns a new Cookie with the replaced
  * attribute. Invariants are enforced by construction: <code>partitioned()</code> and
  * <code>withSameSite(SameSite::NONE)</code> automatically enable Secure. Max-Age and Expires are
- * mutually exclusive (last-write-wins), with the deliberate exception of <code>expire()</code>,
- * which emits both for legacy user-agent compatibility.
+ * mutually exclusive (last-write-wins), with the deliberate exception of <code>expire()</code> and
+ * <code>expired()</code>, which emit both for legacy user-agent compatibility.
+ *
+ * <p>A browser ignores a cookie whose name starts with <code>__Secure-</code> or <code>__Host-</code>, in any casing,
+ * unless it has the attributes the prefix stands for. Such a cookie is created with them: Secure, and
+ * <code>Path=/</code> too for <code>__Host-</code>, which admits no other path and no domain.</p>
  *
  * @see https://developer.mozilla.org/en-US/docs/Web/HTTP/Cookies
  */
@@ -33,40 +35,28 @@ final readonly class Cookie implements Headerable
 {
     private function __construct(
         private CookieName $name,
-        private ?string $path,
         private CookieValue $value,
-        private ?string $domain,
-        private ?int $maxAge,
-        private bool $secure,
-        private ?DateTimeImmutable $expires,
-        private bool $httpOnly,
-        private ?SameSite $sameSite,
-        private bool $partitioned
+        private CookieAttributes $attributes
     ) {
     }
 
     /**
-     * Creates a Cookie from a name and a value, with no attributes set.
+     * Creates a Cookie from a name and a value, with no attributes but the ones a prefix of the name requires.
      *
      * @param string $name The cookie name.
      * @param string $value The cookie value.
-     * @return Cookie A Cookie carrying the given name and value and no other attributes.
+     * @return Cookie A Cookie carrying the given name and value, and the attributes of its prefix, if any.
      * @throws CookieNameIsInvalid If the name is empty or contains forbidden characters.
      * @throws CookieValueIsInvalid If the value contains forbidden characters.
      */
-    public static function create(string $name, string $value): Cookie
+    public static function create(string $name, #[SensitiveParameter] string $value): Cookie
     {
+        $cookieName = CookieName::from(value: $name);
+
         return new Cookie(
-            name: CookieName::from(value: $name),
-            path: null,
+            name: $cookieName,
             value: CookieValue::from(value: $value),
-            domain: null,
-            maxAge: null,
-            secure: false,
-            expires: null,
-            httpOnly: false,
-            sameSite: null,
-            partitioned: false
+            attributes: $cookieName->requiredAttributes()
         );
     }
 
@@ -74,29 +64,23 @@ final readonly class Cookie implements Headerable
      * Creates a Cookie that instructs the browser to discard an existing cookie with the given name.
      *
      * The returned cookie carries both Max-Age=0 and Expires set to the Unix epoch. Modern
-     * browsers honor Max-Age; the Expires fallback ensures correct behavior on legacy user
+     * browsers honor Max-Age. The Expires fallback ensures correct behavior on legacy user
      * agents that pre-date RFC 6265's Max-Age support.
      *
+     * <p>The browser discards a cookie only when the path, the domain and <code>partitioned()</code> are the ones it
+     * was created with, and it ignores a <code>__Host-</code> or <code>__Secure-</code> cookie without the attributes
+     * of its prefix, which are already set here. Repeat <code>withSameSite()</code> too for a cookie used from another
+     * site. {@see Cookie::expired()} keeps all of them.</p>
+     *
      * @param string $name The cookie name being expired.
-     * @return Cookie A Cookie with an empty value, <code>Max-Age=0</code>, and
-     *                <code>Expires</code> set to the Unix epoch.
+     * @return Cookie A Cookie with an empty value, <code>Max-Age=0</code>, <code>Expires</code> set to the Unix epoch,
+     *                and the attributes of the prefix of its name, if any.
      * @throws CookieNameIsInvalid If the name is empty or contains forbidden characters.
      * @see https://www.rfc-editor.org/rfc/rfc6265#section-5.3
      */
     public static function expire(string $name): Cookie
     {
-        return new Cookie(
-            name: CookieName::from(value: $name),
-            path: null,
-            value: CookieValue::from(value: ''),
-            domain: null,
-            maxAge: 0,
-            secure: false,
-            expires: new DateTimeImmutable('@0'),
-            httpOnly: false,
-            sameSite: null,
-            partitioned: false
-        );
+        return Cookie::create(name: $name, value: '')->expired();
     }
 
     /**
@@ -106,25 +90,29 @@ final readonly class Cookie implements Headerable
      */
     public function secure(): Cookie
     {
-        return clone($this, ['secure' => true]);
+        return clone($this, ['attributes' => $this->attributes->secure()]);
+    }
+
+    /**
+     * Returns a copy of the Cookie that instructs the browser to discard it.
+     *
+     * <p>The value becomes empty, Max-Age becomes 0, and Expires becomes the Unix epoch. Every other attribute is kept,
+     * so the copy of a cookie built as it was created is the one the browser recognizes.</p>
+     *
+     * @return Cookie A new instance with an empty value, <code>Max-Age=0</code>, and <code>Expires</code> set to the
+     *                Unix epoch.
+     */
+    public function expired(): Cookie
+    {
+        return clone($this, ['value' => CookieValue::from(value: ''), 'attributes' => $this->attributes->expired()]);
     }
 
     public function toArray(): array
     {
-        $header = SetCookieHeader::from(
-            name: $this->name,
-            path: $this->path,
-            value: $this->value,
-            domain: $this->domain,
-            maxAge: $this->maxAge,
-            secure: $this->secure,
-            expires: $this->expires,
-            httpOnly: $this->httpOnly,
-            sameSite: $this->sameSite,
-            partitioned: $this->partitioned
-        );
+        $template = '%s=%s';
+        $pair = sprintf($template, $this->name->toString(), $this->value->toString());
 
-        return ['Set-Cookie' => [$header->toString()]];
+        return ['Set-Cookie' => [implode('; ', [$pair, ...$this->attributes->toArray()])]];
     }
 
     /**
@@ -134,7 +122,7 @@ final readonly class Cookie implements Headerable
      */
     public function httpOnly(): Cookie
     {
-        return clone($this, ['httpOnly' => true]);
+        return clone($this, ['attributes' => $this->attributes->httpOnly()]);
     }
 
     /**
@@ -146,7 +134,7 @@ final readonly class Cookie implements Headerable
      */
     public function withPath(string $path): Cookie
     {
-        return clone($this, ['path' => CookiePath::from(value: $path)->toString()]);
+        return clone($this, ['attributes' => $this->attributes->withPath(path: CookiePath::from(value: $path))]);
     }
 
     /**
@@ -156,7 +144,7 @@ final readonly class Cookie implements Headerable
      * @return Cookie A new instance carrying the replaced value.
      * @throws CookieValueIsInvalid If the value contains forbidden characters.
      */
-    public function withValue(string $value): Cookie
+    public function withValue(#[SensitiveParameter] string $value): Cookie
     {
         return clone($this, ['value' => CookieValue::from(value: $value)]);
     }
@@ -170,7 +158,9 @@ final readonly class Cookie implements Headerable
      */
     public function withDomain(string $domain): Cookie
     {
-        return clone($this, ['domain' => CookieDomain::from(value: $domain)->toString()]);
+        $attributes = $this->attributes->withDomain(domain: CookieDomain::from(value: $domain));
+
+        return clone($this, ['attributes' => $attributes]);
     }
 
     /**
@@ -186,7 +176,7 @@ final readonly class Cookie implements Headerable
      */
     public function withMaxAge(int|MaxAge $seconds): Cookie
     {
-        return clone($this, ['maxAge' => MaxAgeSeconds::of(maxAge: $seconds), 'expires' => null]);
+        return clone($this, ['attributes' => $this->attributes->withMaxAge(maxAge: $seconds)]);
     }
 
     /**
@@ -200,7 +190,7 @@ final readonly class Cookie implements Headerable
      */
     public function partitioned(): Cookie
     {
-        return clone($this, ['secure' => true, 'partitioned' => true]);
+        return clone($this, ['attributes' => $this->attributes->partitioned()]);
     }
 
     /**
@@ -210,15 +200,13 @@ final readonly class Cookie implements Headerable
      * (last-write-wins). RFC 6265 §4.1.2.2 specifies that Max-Age takes precedence over Expires
      * when both are present, so emitting both is redundant at best and conflicting at worst.
      *
-     * @param DateTimeInterface $expires The replacement expiration timestamp; normalized to UTC.
+     * @param DateTimeInterface $expires The replacement expiration timestamp, normalized to UTC.
      * @return Cookie A new instance carrying the replaced <code>Expires</code> and no <code>Max-Age</code>.
      * @see https://www.rfc-editor.org/rfc/rfc6265#section-4.1.2.2
      */
     public function withExpires(DateTimeInterface $expires): Cookie
     {
-        $expiresInUtc = DateTimeImmutable::createFromInterface($expires)->setTimezone(new DateTimeZone('UTC'));
-
-        return clone($this, ['maxAge' => null, 'expires' => $expiresInUtc]);
+        return clone($this, ['attributes' => $this->attributes->withExpires(expires: $expires)]);
     }
 
     /**
@@ -235,8 +223,6 @@ final readonly class Cookie implements Headerable
      */
     public function withSameSite(SameSite $sameSite): Cookie
     {
-        $secure = ($this->secure || $sameSite === SameSite::NONE);
-
-        return clone($this, ['secure' => $secure, 'sameSite' => $sameSite]);
+        return clone($this, ['attributes' => $this->attributes->withSameSite(sameSite: $sameSite)]);
     }
 }

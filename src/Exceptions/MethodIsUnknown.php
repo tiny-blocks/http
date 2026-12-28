@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TinyBlocks\Http\Exceptions;
 
 use RuntimeException;
+use TinyBlocks\Http\Internal\ControlCharacters;
 
 /**
  * Raised when the method of a server request is one the {@see Method} enum does not name, such as PROPFIND.
@@ -20,7 +21,7 @@ final class MethodIsUnknown extends RuntimeException implements HttpException
     {
         $template = MethodIsUnknown::REASON_TEMPLATE;
 
-        parent::__construct(message: sprintf($template, $method));
+        parent::__construct(message: sprintf($template, ControlCharacters::in(text: $method)->escaped()));
     }
 
     /**

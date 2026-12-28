@@ -21,7 +21,9 @@ final readonly class RedactedUrl
     {
         $patterns = array_keys(RedactedUrl::CONFIDENTIAL_PARTS);
 
-        return new RedactedUrl(value: (string)preg_replace($patterns, RedactedUrl::CONFIDENTIAL_PARTS, $url));
+        $text = ControlCharacters::in(text: (string)preg_replace($patterns, RedactedUrl::CONFIDENTIAL_PARTS, $url));
+
+        return new RedactedUrl(value: $text->escaped());
     }
 
     public function toString(): string

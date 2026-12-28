@@ -6,6 +6,7 @@ namespace TinyBlocks\Http\Internal\Client\Resilience;
 
 use Psr\Http\Message\RequestInterface;
 use TinyBlocks\Http\Client\Resilience\AttemptOutcome;
+use TinyBlocks\Http\Internal\Stream\StreamContent;
 
 final readonly class RepeatableRequest
 {
@@ -29,11 +30,7 @@ final readonly class RepeatableRequest
 
     public function rewind(): void
     {
-        $body = $this->request->getBody();
-
-        if ($body->isSeekable()) {
-            $body->rewind();
-        }
+        StreamContent::of(stream: $this->request->getBody())->rewind();
     }
 
     public function isRepeatableAfter(Attempt $attempt, AttemptOutcome $outcome, int $attemptNumber): bool

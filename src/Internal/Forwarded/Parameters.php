@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Forwarded;
 
+use SensitiveParameter;
 use TinyBlocks\Http\Exceptions\ForwardedIsInvalid;
 use TinyBlocks\Http\ForwardedNode;
 
@@ -17,7 +18,7 @@ final readonly class Parameters
     {
     }
 
-    public static function from(string $value): Parameters
+    public static function from(#[SensitiveParameter] string $value): Parameters
     {
         $pairs = 0;
         $values = [];
@@ -45,7 +46,7 @@ final readonly class Parameters
         return new Parameters(values: []);
     }
 
-    public function with(ParameterName $name, string $value): Parameters
+    public function with(ParameterName $name, #[SensitiveParameter] string $value): Parameters
     {
         $values = $this->values;
         unset($values[$name->value]);

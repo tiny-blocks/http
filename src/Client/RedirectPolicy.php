@@ -38,8 +38,8 @@ use TinyBlocks\Http\Internal\Client\RedirectSchemes;
  *
  * <p>A redirect beyond the last hop allowed raises {@see RedirectLimitExceeded}, and a target that is
  * not an absolute <code>http</code> or <code>https</code> URL, or not <code>https</code> for an
- * https-only policy, raises {@see RedirectTargetRefused}. A redirect without a
- * <code>Location</code> is returned as the response.</p>
+ * https-only policy, raises {@see RedirectTargetRefused}. So does a redirect whose <code>Location</code>
+ * lines name different targets. A redirect without a <code>Location</code> is returned as the response.</p>
  *
  * @see https://www.rfc-editor.org/rfc/rfc9110#section-15.4
  */
@@ -121,7 +121,7 @@ final readonly class RedirectPolicy
      *
      * @param string ...$names The names of the headers carrying a credential, matched without regard to case.
      * @return RedirectPolicy A new instance keeping those headers within the origin of the request.
-     * @throws HeaderNameIsInvalid If a name violates RFC 7230 token rules.
+     * @throws HeaderNameIsInvalid If a name violates RFC 9110 token rules.
      */
     public function withCredentialHeaders(string ...$names): RedirectPolicy
     {

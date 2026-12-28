@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Forwarded;
 
+use SensitiveParameter;
 use TinyBlocks\Http\Exceptions\ForwardedIsInvalid;
 
 final readonly class Host
@@ -14,7 +15,7 @@ final readonly class Host
     {
     }
 
-    public static function from(string $value): Host
+    public static function from(#[SensitiveParameter] string $value): Host
     {
         if (preg_match(Host::PATTERN, $value) !== 1) {
             throw ForwardedIsInvalid::host();

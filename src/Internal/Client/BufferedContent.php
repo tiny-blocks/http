@@ -7,8 +7,8 @@ namespace TinyBlocks\Http\Internal\Client;
 use Psr\Http\Message\StreamInterface;
 use TinyBlocks\Http\Body;
 use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
-use TinyBlocks\Http\Internal\BoundedContent;
-use TinyBlocks\Http\Internal\Server\Stream\StreamFactory;
+use TinyBlocks\Http\Internal\Stream\BufferedStream;
+use TinyBlocks\Http\Internal\Stream\StreamContent;
 
 final class BufferedContent implements ResponseContent
 {
@@ -21,14 +21,14 @@ final class BufferedContent implements ResponseContent
     public static function fromStream(StreamInterface $stream, ?int $maxBytes): BufferedContent
     {
         try {
-            $content = BoundedContent::from(stream: $stream, maxBytes: $maxBytes);
+            $content = StreamContent::of(stream: $stream)->upTo(maxBytes: $maxBytes);
         } catch (ResponseBodyTooLarge $exception) {
             $stream->close();
 
             throw $exception;
         }
 
-        return new BufferedContent(stream: $stream, content: $content->toString());
+        return new BufferedContent(stream: $stream, content: $content);
     }
 
     public static function fromContent(string $content): BufferedContent
@@ -50,7 +50,7 @@ final class BufferedContent implements ResponseContent
 
     public function stream(): StreamInterface
     {
-        return StreamFactory::fromBody(body: $this->content)->write();
+        return BufferedStream::from(content: $this->content);
     }
 
     public function content(): string

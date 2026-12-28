@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Test\TinyBlocks\Http\Unit\Client\Transports;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\Client\Response;
@@ -144,6 +145,25 @@ final class InMemoryTransportTest extends TestCase
         }
     }
 
+    #[DataProvider('responsesUnderOtherKeys')]
+    public function testSendWhenResponsesHaveOtherKeysThenServesInTheOrderGiven(array $responses): void
+    {
+        /** @Given a transport with two responses whose keys are not zero and one */
+        $transport = InMemoryTransport::with(responses: $responses);
+
+        /** @And a request to dispatch */
+        $request = Request::get(url: '/dragons');
+
+        /** @When the queue is drained twice */
+        $statuses = [
+            $transport->send(request: $request)->statusCode(),
+            $transport->send(request: $request)->statusCode()
+        ];
+
+        /** @Then the responses came in the order they were given */
+        self::assertSame([200, 201], $statuses);
+    }
+
     public function testLastReceivedRequestWhenRequestsSentThenReturnsMostRecent(): void
     {
         /** @Given a transport seeded with two responses */
@@ -195,5 +215,17 @@ final class InMemoryTransportTest extends TestCase
 
         /** @When sending a request against the empty queue */
         $transport->send(request: $request);
+    }
+
+    public static function responsesUnderOtherKeys(): array
+    {
+        $first = Response::with(code: Code::OK);
+        $second = Response::with(code: Code::CREATED);
+
+        return [
+            'names'             => [['listed' => $first, 'created' => $second]],
+            'a gap'             => [[1 => $first, 3 => $second]],
+            'indexes reordered' => [[1 => $first, 0 => $second]]
+        ];
     }
 }

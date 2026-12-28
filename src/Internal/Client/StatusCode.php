@@ -7,22 +7,36 @@ namespace TinyBlocks\Http\Internal\Client;
 use TinyBlocks\Http\Code;
 use TinyBlocks\Http\Exceptions\StatusCodeIsUnnamed;
 
-final class StatusCode
+final readonly class StatusCode
 {
-    private function __construct()
+    private const int CLASS_SIZE = 100;
+
+    private function __construct(private int $value)
     {
     }
 
-    public static function codeOf(int $status): Code
+    public static function from(int $value): StatusCode
     {
-        return (Code::tryFrom($status) ?? throw StatusCodeIsUnnamed::for(statusCode: $status));
+        return new StatusCode(value: $value);
     }
 
-    public static function describe(int $status): string
+    public function code(): Code
     {
-        $code = Code::tryFrom($status);
+        return (Code::tryFrom($this->value) ?? throw StatusCodeIsUnnamed::for(statusCode: $this->value));
+    }
+
+    public function describe(): string
+    {
+        $code = Code::tryFrom($this->value);
         $template = '%d %s';
 
-        return is_null($code) ? (string)$status : sprintf($template, $code->value, $code->message());
+        return is_null($code) ? (string)$this->value : sprintf($template, $code->value, $code->message());
+    }
+
+    public function recognizedCode(): Code
+    {
+        $classCode = (intdiv($this->value, StatusCode::CLASS_SIZE) * StatusCode::CLASS_SIZE);
+
+        return (Code::tryFrom($this->value) ?? Code::tryFrom($classCode) ?? Code::INTERNAL_SERVER_ERROR);
     }
 }

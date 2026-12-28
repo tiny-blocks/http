@@ -6,6 +6,7 @@ namespace TinyBlocks\Http\Internal\Client;
 
 use Psr\Http\Message\StreamInterface;
 use TinyBlocks\Http\Body;
+use TinyBlocks\Http\Exceptions\ResponseBodyIsIncomplete;
 use TinyBlocks\Http\Exceptions\ResponseBodyIsNotEncodable;
 use TinyBlocks\Http\Exceptions\ResponseBodyIsNotJson;
 use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
@@ -23,6 +24,7 @@ interface ResponseContent
      * @return Body The decoded payload, or an empty Body when the payload is not a JSON object or array.
      * @throws ResponseBodyTooLarge If the payload has to be read and exceeds the byte ceiling.
      * @throws ResponseStreamIsClosed If the payload has to be read and its stream was closed unread.
+     * @throws ResponseBodyIsIncomplete If the payload has to be read and its stream fails before the end.
      */
     public function body(): Body;
 
@@ -47,6 +49,7 @@ interface ResponseContent
      * @return string The raw payload.
      * @throws ResponseBodyTooLarge If the payload has to be read and exceeds the byte ceiling.
      * @throws ResponseStreamIsClosed If the payload has to be read and its stream was closed unread.
+     * @throws ResponseBodyIsIncomplete If the payload has to be read and its stream fails before the end.
      * @throws ResponseBodyIsNotEncodable If the payload is a synthesized body that cannot be encoded as JSON.
      */
     public function content(): string;
@@ -58,6 +61,7 @@ interface ResponseContent
      * @throws ResponseBodyTooLarge If the payload has to be read and exceeds the byte ceiling.
      * @throws ResponseBodyIsNotJson If the payload is neither empty nor a JSON object or array.
      * @throws ResponseStreamIsClosed If the payload has to be read and its stream was closed unread.
+     * @throws ResponseBodyIsIncomplete If the payload has to be read and its stream fails before the end.
      */
     public function bodyOrFail(): Body;
 }

@@ -5,16 +5,28 @@ declare(strict_types=1);
 namespace Test\TinyBlocks\Http\Unit\Client;
 
 use Closure;
+use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use stdClass;
+use Test\TinyBlocks\Http\Models\Color;
+use Test\TinyBlocks\Http\Models\Draft;
+use Test\TinyBlocks\Http\Models\Dragon;
+use Test\TinyBlocks\Http\Models\Fee;
+use Test\TinyBlocks\Http\Models\Receipt;
+use Test\TinyBlocks\Http\Models\Reference;
+use Test\TinyBlocks\Http\Models\Status;
 use TinyBlocks\Http\CacheControl;
 use TinyBlocks\Http\Charset;
 use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\ContentType;
+use TinyBlocks\Http\Exceptions\HeaderNameIsInvalid;
 use TinyBlocks\Http\Exceptions\RequestBodyIsNotEncodable;
 use TinyBlocks\Http\Headers;
 use TinyBlocks\Http\Method;
 use TinyBlocks\Http\ResponseCacheDirectives;
+use TinyBlocks\Time\Instant;
 
 final class RequestTest extends TestCase
 {
@@ -49,6 +61,24 @@ final class RequestTest extends TestCase
 
         /** @Then the body is null */
         self::assertNull($request->body());
+    }
+
+    public function testWithoutHeaderWhenHeaderGivenThenRemovesIt(): void
+    {
+        /** @Given a request with two headers */
+        $request = Request::get(
+            url: '/dragons',
+            headers: Headers::fromArray(entries: ['Content-Type' => 'text/plain', 'X-Trace-Id' => 'abc-123'])
+        );
+
+        /** @When one of them is removed, in another casing */
+        $updated = $request->withoutHeader(name: 'content-type');
+
+        /** @Then only the other one is left */
+        self::assertSame(['X-Trace-Id' => 'abc-123'], $updated->headers()->toArray());
+
+        /** @And the original request keeps both */
+        self::assertTrue($request->headers()->has('Content-Type'));
     }
 
     #[DataProvider('forms')]
@@ -234,6 +264,22 @@ final class RequestTest extends TestCase
         );
     }
 
+    #[DataProvider('objects')]
+    public function testWithObjectBodyWhenFieldsGivenThenEncodesAnObject(array $fields, string $expected): void
+    {
+        /** @Given a request without a body */
+        $request = Request::patch(url: '/dragons/1');
+
+        /** @When it is given the fields of an object */
+        $actual = $request->withObjectBody(fields: $fields);
+
+        /** @Then they are encoded as a JSON object */
+        self::assertSame($expected, $actual->encodedBody());
+
+        /** @And the body stays readable as it was given */
+        self::assertSame($fields, $actual->body());
+    }
+
     public function testWithHeaderWhenExistingNameGivenThenReplacesHeader(): void
     {
         /** @Given a request with a Content-Type header */
@@ -269,6 +315,19 @@ final class RequestTest extends TestCase
         /** @When accessing headers */
         /** @Then a Headers instance is returned */
         self::assertInstanceOf(Headers::class, $request->headers());
+    }
+
+    #[DataProvider('formsWithObjects')]
+    public function testWithFormBodyWhenFieldsCarryObjectsThenNoneIsDropped(array $fields, string $expected): void
+    {
+        /** @Given a request with a form whose fields carry objects */
+        $request = Request::post(url: '/charges')->withFormBody(fields: $fields);
+
+        /** @When the form is encoded */
+        $encoded = $request->encodedBody();
+
+        /** @Then each object is sent with what it shows or declares */
+        self::assertSame($expected, urldecode((string)$encoded));
     }
 
     public function testHeadersWhenMixedCaseGivenThenLookupIsCaseInsensitive(): void
@@ -327,6 +386,19 @@ final class RequestTest extends TestCase
         self::assertCount(1, $updated->headers()->toArray());
     }
 
+    public function testWithoutHeaderWhenNameIsInvalidThenHeaderNameIsInvalid(): void
+    {
+        /** @Given a request */
+        $request = Request::get(url: '/dragons');
+
+        /** @Then an exception naming the header is raised */
+        $this->expectException(HeaderNameIsInvalid::class);
+        $this->expectExceptionMessage('Header name <Content-Type:> is invalid.');
+
+        /** @When a name that no header can have is removed */
+        $request->withoutHeader(name: 'Content-Type:');
+    }
+
     public function testForWhenQueryParametersGivenThenPreservesArrayInProperty(): void
     {
         /** @Given query parameters */
@@ -365,6 +437,19 @@ final class RequestTest extends TestCase
         self::assertSame('/dragons', $request->url());
     }
 
+    #[DataProvider('jsonBodiesWithObjects')]
+    public function testEncodedBodyWhenTheBodyCarriesObjectsThenNoneLosesItsState(array $body, string $expected): void
+    {
+        /** @Given a request whose body carries objects */
+        $request = Request::post(url: '/charges', body: $body);
+
+        /** @When the body is encoded */
+        $encoded = $request->encodedBody();
+
+        /** @Then each object is sent with what it shows or declares */
+        self::assertSame($expected, $encoded);
+    }
+
     public function testForWhenMethodAndUrlGivenThenAccessorsReturnSuppliedValues(): void
     {
         /** @When creating a request for a specific method and URL */
@@ -376,6 +461,21 @@ final class RequestTest extends TestCase
         self::assertNull($request->body());
         self::assertNull($request->queryParameters());
         self::assertSame([], $request->headers()->toArray());
+    }
+
+    public function testWithFormBodyWhenAFieldRefersToItselfThenStopsAtTheDepthLimit(): void
+    {
+        /** @Given fields carrying an object */
+        $fields = ['fee' => new Fee(cents: 5)];
+
+        /** @And they refer to themselves */
+        $fields['self'] = &$fields;
+
+        /** @When the form is encoded */
+        $encoded = Request::post(url: '/charges')->withFormBody(fields: $fields)->encodedBody();
+
+        /** @Then the object is sent once for each level */
+        self::assertSame(64, substr_count((string)$encoded, 'cents'));
     }
 
     public function testWithMergedHeadersWhenCustomConflictsWithDefaultThenCustomWins(): void
@@ -425,6 +525,20 @@ final class RequestTest extends TestCase
         $request->encodedBody();
     }
 
+    public function testWithPathParametersWhenInvokedThenReturnsNewInstanceWithReplacedPathParameters(): void
+    {
+        /** @Given a request with original path parameters */
+        $request = Request::get(url: '/dragons/{id}')->withPathParameters(pathParameters: ['id' => 'Hydra']);
+
+        /** @When calling withPathParameters */
+        $updated = $request->withPathParameters(pathParameters: ['id' => 'Smaug']);
+
+        /** @Then a new instance is returned with the path parameters replaced */
+        self::assertNotSame($request, $updated);
+        self::assertSame(['id' => 'Smaug'], $updated->pathParameters());
+        self::assertSame(['id' => 'Hydra'], $request->pathParameters());
+    }
+
     public function testWithQueryParametersWhenInvokedThenReturnsNewInstanceWithReplacedQueryParameters(): void
     {
         /** @Given a request with original query parameters */
@@ -467,9 +581,22 @@ final class RequestTest extends TestCase
                     defaults: Headers::from(ContentType::applicationJson())
                 )
             ],
+            'withPathParameters'  => [
+                static fn(Request $request): Request => $request->withPathParameters(pathParameters: ['id' => '1'])
+            ],
             'withQueryParameters' => [
                 static fn(Request $request): Request => $request->withQueryParameters(queryParameters: ['a' => 1])
             ]
+        ];
+    }
+
+    public static function objects(): array
+    {
+        return [
+            'no fields'       => [[], '{}'],
+            'named fields'    => [['tags' => ['a'], 'name' => 'Hydra'], '{"tags":["a"],"name":"Hydra"}'],
+            'numbered fields' => [['a', 'b'], '{"0":"a","1":"b"}'],
+            'a value'         => [['fee' => new Fee(cents: 5)], '{"fee":{"cents":5}}']
         ];
     }
 
@@ -479,6 +606,31 @@ final class RequestTest extends TestCase
             'absent' => [null, null],
             'empty'  => [[], '[]'],
             'fields' => [['url' => 'https://a.b', 'active' => true], '{"url":"https://a.b","active":true}']
+        ];
+    }
+
+    public static function formsWithObjects(): array
+    {
+        return [
+            'an instant'                         => [
+                ['at' => Instant::fromString(value: '2026-01-02T03:04:05+00:00'), 'limit' => 5],
+                'at=2026-01-02T03:04:05+00:00&limit=5'
+            ],
+            'a value'                            => [['fee' => new Fee(cents: 5)], 'fee[cents]=5'],
+            'a value in a list'                  => [['fees' => [new Fee(cents: 5)]], 'fees[0][cents]=5'],
+            'a text'                             => [['reference' => new Reference(code: 'A1')], 'reference=A1'],
+            'an enum without values'             => [['color' => Color::RED], 'color=RED'],
+            'an enum with values'                => [['status' => Status::PAID], 'status=1'],
+            'an object with properties'          => [
+                ['dragon' => new Dragon(name: 'Hydra', weight: 1.5)],
+                'dragon[name]=Hydra&dragon[weight]=1.5'
+            ],
+            'a declared form with visible state' => [['receipt' => new Receipt(code: 'A1')], 'receipt[code]=A1'],
+            'a failure'                          => [['error' => new RuntimeException('SECRET'), 'id' => 1], 'id=1'],
+            'a value that fails to give a form'  => [
+                ['draft' => new Draft(fields: static fn(): array => throw new LogicException('Not ready.')), 'id' => 1],
+                'id=1'
+            ]
         ];
     }
 
@@ -500,6 +652,17 @@ final class RequestTest extends TestCase
             'PATCH'  => [Method::PATCH, static fn(): Request => Request::patch(url: '/dragons')],
             'DELETE' => [Method::DELETE, static fn(): Request => Request::delete(url: '/dragons')],
             'HEAD'   => [Method::HEAD, static fn(): Request => Request::head(url: '/dragons')]
+        ];
+    }
+
+    public static function jsonBodiesWithObjects(): array
+    {
+        return [
+            'a value'                => [['fee' => new Fee(cents: 5)], '{"fee":{"cents":5}}'],
+            'a text'                 => [['reference' => new Reference(code: 'A1')], '{"reference":"A1"}'],
+            'an empty object'        => [['meta' => new stdClass()], '{"meta":{}}'],
+            'an enum without values' => [['color' => Color::RED], '{"color":"RED"}'],
+            'a failure'              => [['error' => new RuntimeException('SECRET')], '{"error":{}}']
         ];
     }
 

@@ -7,9 +7,9 @@ namespace TinyBlocks\Http\Internal\Server\Response;
 use Psr\Http\Message\MessageInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
+use SensitiveParameter;
 use TinyBlocks\Http\Code;
 use TinyBlocks\Http\Headerable;
-use TinyBlocks\Http\Internal\Server\Stream\StreamFactory;
 
 final readonly class InternalResponse implements ResponseInterface
 {
@@ -17,30 +17,21 @@ final readonly class InternalResponse implements ResponseInterface
         private StreamInterface $body,
         private ResponseStatus $status,
         private ResponseHeaders $headers,
-        private ProtocolVersion $protocolVersion,
-        private ?string $customReasonPhrase
+        private ProtocolVersion $protocolVersion
     ) {
     }
 
-    public static function createWithBody(mixed $body, Code $code, Headerable ...$headers): ResponseInterface
+    public static function from(mixed $body, Code $code, Headerable ...$headers): ResponseInterface
     {
-        return new InternalResponse(
-            body: StreamFactory::fromBody(body: $body)->write(),
-            status: ResponseStatus::from(value: $code->value),
-            headers: ResponseHeaders::fromWithDefaultContentType(...$headers),
-            protocolVersion: ProtocolVersion::HTTP_1_1,
-            customReasonPhrase: null
-        );
-    }
+        $status = ResponseStatus::of(code: $code);
+        $payload = ResponsePayload::from(body: $status->allowsContent() ? $body : null);
+        $provided = ResponseHeaders::from(...$headers);
 
-    public static function createWithoutBody(Code $code, Headerable ...$headers): ResponseInterface
-    {
         return new InternalResponse(
-            body: StreamFactory::fromEmptyBody()->write(),
-            status: ResponseStatus::from(value: $code->value),
-            headers: ResponseHeaders::fromWithoutDefaultContentType(...$headers),
-            protocolVersion: ProtocolVersion::HTTP_1_1,
-            customReasonPhrase: null
+            body: $payload->toStream(),
+            status: $status,
+            headers: $status->allowsContent() ? $provided->withDefaultContentType() : $provided,
+            protocolVersion: ProtocolVersion::HTTP_1_1
         );
     }
 
@@ -69,17 +60,14 @@ final readonly class InternalResponse implements ResponseInterface
         return $this->headers->toArray();
     }
 
-    public function withHeader(string $name, mixed $value): MessageInterface
+    public function withHeader(string $name, #[SensitiveParameter] mixed $value): MessageInterface
     {
         return clone($this, ['headers' => $this->headers->withReplaced(name: $name, value: $value)]);
     }
 
     public function withStatus(int $code, string $reasonPhrase = ''): ResponseInterface
     {
-        return clone($this, [
-            'status'             => ResponseStatus::from(value: $code),
-            'customReasonPhrase' => ($reasonPhrase === '' ? null : $reasonPhrase)
-        ]);
+        return clone($this, ['status' => ResponseStatus::from(value: $code, reasonPhrase: $reasonPhrase)]);
     }
 
     public function getHeaderLine(string $name): string
@@ -99,10 +87,10 @@ final readonly class InternalResponse implements ResponseInterface
 
     public function getReasonPhrase(): string
     {
-        return ($this->customReasonPhrase ?? $this->status->reasonPhrase());
+        return $this->status->reasonPhrase();
     }
 
-    public function withAddedHeader(string $name, mixed $value): MessageInterface
+    public function withAddedHeader(string $name, #[SensitiveParameter] mixed $value): MessageInterface
     {
         return clone($this, ['headers' => $this->headers->withAdded(name: $name, value: $value)]);
     }

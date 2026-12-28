@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Forwarded;
 
+use SensitiveParameter;
 use TinyBlocks\Http\Exceptions\ForwardedIsInvalid;
 
 final readonly class Proto
@@ -14,7 +15,7 @@ final readonly class Proto
     {
     }
 
-    public static function from(string $value): Proto
+    public static function from(#[SensitiveParameter] string $value): Proto
     {
         if (preg_match(Proto::PATTERN, $value) !== 1) {
             throw ForwardedIsInvalid::proto();

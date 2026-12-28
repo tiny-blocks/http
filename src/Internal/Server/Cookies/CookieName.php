@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Server\Cookies;
 
-use TinyBlocks\Http\Internal\Server\Exceptions\CookieNameIsInvalid;
+use TinyBlocks\Http\Exceptions\CookieNameIsInvalid;
+use TinyBlocks\Http\Internal\ControlCharacters;
 
 final readonly class CookieName
 {
@@ -16,12 +17,12 @@ final readonly class CookieName
 
     public static function from(string $value): CookieName
     {
-        if ($value === '' || preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
-            throw new CookieNameIsInvalid(name: $value);
+        if ($value === '' || ControlCharacters::in(text: $value)->arePresent()) {
+            throw CookieNameIsInvalid::for(name: $value);
         }
 
         if (strpbrk($value, CookieName::TOKEN_SEPARATORS) !== false) {
-            throw new CookieNameIsInvalid(name: $value);
+            throw CookieNameIsInvalid::for(name: $value);
         }
 
         return new CookieName(value: $value);
@@ -30,5 +31,10 @@ final readonly class CookieName
     public function toString(): string
     {
         return $this->value;
+    }
+
+    public function requiredAttributes(): CookieAttributes
+    {
+        return (CookiePrefix::of(name: $this->value)?->requiredAttributes() ?? CookieAttributes::none());
     }
 }

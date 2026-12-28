@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Server\Cookies;
 
-use TinyBlocks\Http\Internal\Server\Exceptions\CookiePathIsInvalid;
+use TinyBlocks\Http\Exceptions\CookiePathIsInvalid;
+use TinyBlocks\Http\Internal\ControlCharacters;
 
 final readonly class CookiePath
 {
@@ -16,12 +17,12 @@ final readonly class CookiePath
 
     public static function from(string $value): CookiePath
     {
-        if (preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
-            throw new CookiePathIsInvalid(path: $value);
+        if (ControlCharacters::in(text: $value)->arePresent()) {
+            throw CookiePathIsInvalid::for(path: $value);
         }
 
         if (strpbrk($value, CookiePath::FORBIDDEN_CHARACTERS) !== false) {
-            throw new CookiePathIsInvalid(path: $value);
+            throw CookiePathIsInvalid::for(path: $value);
         }
 
         return new CookiePath(value: $value);

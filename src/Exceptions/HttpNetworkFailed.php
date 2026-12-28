@@ -6,6 +6,7 @@ namespace TinyBlocks\Http\Exceptions;
 
 use Psr\Http\Client\NetworkExceptionInterface;
 use RuntimeException;
+use SensitiveParameter;
 use Throwable;
 use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\Internal\RedactedText;
@@ -14,9 +15,10 @@ use TinyBlocks\Http\Method;
 
 /**
  * Raised when the transport could not deliver a request due to a network-level failure such as
- * DNS resolution failure, connection refused, or timeout.
+ * DNS resolution failure, connection refused, or timeout, or when the connection failed while the response was read.
  *
- * Wraps the underlying PSR-18 <code>NetworkExceptionInterface</code> when produced by the network transport.
+ * Wraps the underlying PSR-18 <code>NetworkExceptionInterface</code>, or the {@see ResponseBodyIsIncomplete} of the
+ * response, when produced by the network transport.
  */
 final class HttpNetworkFailed extends RuntimeException implements TransportFailure
 {
@@ -25,9 +27,9 @@ final class HttpNetworkFailed extends RuntimeException implements TransportFailu
     private readonly string $reason;
 
     private function __construct(
-        private readonly string $url,
+        #[SensitiveParameter] private readonly string $url,
         private readonly Method $method,
-        string $reason,
+        #[SensitiveParameter] string $reason,
         ?Throwable $previous = null
     ) {
         $template = HttpNetworkFailed::REASON_TEMPLATE;
@@ -47,9 +49,9 @@ final class HttpNetworkFailed extends RuntimeException implements TransportFailu
      * @return HttpNetworkFailed The composed network-failure exception.
      */
     public static function from(
-        string $url,
+        #[SensitiveParameter] string $url,
         Method $method,
-        string $reason,
+        #[SensitiveParameter] string $reason,
         ?Throwable $previous = null
     ): HttpNetworkFailed {
         return new HttpNetworkFailed(url: $url, method: $method, reason: $reason, previous: $previous);
