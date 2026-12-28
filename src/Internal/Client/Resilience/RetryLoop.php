@@ -38,12 +38,7 @@ final readonly class RetryLoop
                 return $attempt->response();
             }
 
-            $this->listener->attemptFailed(
-                elapsed: $stopwatch->elapsed(),
-                outcome: $outcome,
-                request: $request,
-                attemptNumber: $attemptNumber
-            );
+            $this->listener->attemptFailed($stopwatch->elapsed(), $outcome, $request, $attemptNumber);
 
             $isRepeatable = $repeatable->isRepeatableAfter(
                 attempt: $attempt,
@@ -55,10 +50,10 @@ final readonly class RetryLoop
                 return $attempt->response();
             }
 
-            $delay = ($attempt->announcedDelay() ?? $this->backoff->delayFor(attempt: $attemptNumber));
+            $delay = ($attempt->announcedDelay() ?? $this->backoff->delayFor($attemptNumber));
             unset($attempt);
             $repeatable->rewind();
-            $this->sleeper->sleep(microseconds: $delay);
+            $this->sleeper->sleep(max(0, $delay));
         }
     }
 

@@ -9,6 +9,8 @@ use TinyBlocks\Http\Exceptions\MalformedPath;
 use TinyBlocks\Http\Headers;
 use TinyBlocks\Http\Internal\Client\Exceptions\PathContainsControlChars;
 use TinyBlocks\Http\Internal\Client\Exceptions\PathContainsScheme;
+use TinyBlocks\Http\Internal\Client\Exceptions\PathLeavesBaseUrl;
+use TinyBlocks\Http\Internal\Client\Exceptions\PathParameterIsInvalid;
 
 final readonly class RequestResolver
 {
@@ -17,34 +19,32 @@ final readonly class RequestResolver
         'Content-Type' => 'application/json'
     ];
 
-    private Headers $jsonDefaults;
-
-    private function __construct(private string $baseUrl, private Headers $defaultHeaders)
+    private function __construct(private BaseUrl $baseUrl, private Headers $defaultHeaders)
     {
-        $this->jsonDefaults = Headers::fromArray(entries: RequestResolver::JSON_DEFAULTS);
     }
 
-    public static function withBaseUrl(string $baseUrl, Headers $defaultHeaders): RequestResolver
+    public static function withBaseUrl(BaseUrl $baseUrl, Headers $defaultHeaders): RequestResolver
     {
-        return new RequestResolver(baseUrl: $baseUrl, defaultHeaders: $defaultHeaders);
+        $jsonDefaults = Headers::fromArray(entries: RequestResolver::JSON_DEFAULTS);
+
+        return new RequestResolver(
+            baseUrl: $baseUrl,
+            defaultHeaders: $defaultHeaders->mergedWith(other: $jsonDefaults)
+        );
     }
 
     public function resolve(Request $request): Request
     {
         try {
-            $url = Url::compose(
-                path: $request->url(),
-                baseUrl: $this->baseUrl,
-                queryParameters: $request->queryParameters()
-            );
-        } catch (PathContainsScheme | PathContainsControlChars $exception) {
-            throw MalformedPath::fromRequest(request: $request, previous: $exception);
+            $address = $this->baseUrl->addressOf(request: $request);
+        } catch (PathContainsScheme | PathContainsControlChars | PathLeavesBaseUrl | PathParameterIsInvalid $failure) {
+            throw MalformedPath::fromRequest(request: $request, previous: $failure);
         }
 
         return $request
-            ->withUrl(url: $url)
+            ->withUrl(url: $address)
             ->withMergedHeaders(defaults: $this->defaultHeaders)
-            ->withMergedHeaders(defaults: $this->jsonDefaults)
+            ->withPathParameters(pathParameters: null)
             ->withQueryParameters(queryParameters: null);
     }
 }

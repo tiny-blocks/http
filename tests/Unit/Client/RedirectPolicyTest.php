@@ -57,6 +57,24 @@ final class RedirectPolicyTest extends TestCase
         self::assertSame('https://api.example.com/v2/items', (string)$this->network->requestAt(1)->getUri());
     }
 
+    public function testSendRequestWhenLocationIsRepeatedThenFollowsItOnce(): void
+    {
+        /** @Given a network answering a redirect with the same location twice, and then a success */
+        $this->network->answers(
+            $this->factory->createResponse(302)->withHeader('Location', ['/v2/items', '/v2/items']),
+            $this->factory->createResponse()
+        );
+
+        /** @And a client following redirects */
+        $client = RedirectPolicy::upTo(maxHops: 5)->applyTo(client: $this->network, factory: $this->factory);
+
+        /** @When a request is sent */
+        $client->sendRequest($this->factory->createRequest('GET', 'https://api.example.com/v1/items'));
+
+        /** @Then the location was requested */
+        self::assertSame('https://api.example.com/v2/items', (string)$this->network->requestAt(1)->getUri());
+    }
+
     public function testSendRequestWhenTargetRefusedThenReleasesTheRedirect(): void
     {
         /** @Given a redirect to a plain http target */
@@ -283,6 +301,24 @@ final class RedirectPolicyTest extends TestCase
         self::assertSame(201, $response->getStatusCode());
     }
 
+    public function testSendRequestWhenLocationsDifferThenThrowsRedirectTargetRefused(): void
+    {
+        /** @Given a network answering a redirect with two locations */
+        $this->network->answers(
+            $this->factory->createResponse(302)->withHeader('Location', ['/v2/items', 'https://evil.example.com/v2'])
+        );
+
+        /** @And a client following redirects */
+        $client = RedirectPolicy::upTo(maxHops: 5)->applyTo(client: $this->network, factory: $this->factory);
+
+        /** @Then an exception telling that the target is unknown is raised */
+        $this->expectException(RedirectTargetRefused::class);
+        $this->expectExceptionMessage('Redirect has more than one Location, so its target is unknown.');
+
+        /** @When a request is sent */
+        $client->sendRequest($this->factory->createRequest('GET', 'https://api.example.com/v1/items'));
+    }
+
     public function testWithCredentialHeadersWhenANameIsInvalidThenHeaderNameIsInvalid(): void
     {
         /** @Given a policy following redirects */
@@ -293,6 +329,33 @@ final class RedirectPolicyTest extends TestCase
 
         /** @When a header that cannot exist is named */
         $policy->withCredentialHeaders('X-Api-Key', 'X Signature');
+    }
+
+    #[DataProvider('contentHeaders')]
+    public function testSendRequestWhenSeeOtherAnswersAPostThenDropsTheHeadersOfTheBody(string $name): void
+    {
+        /** @Given a network answering a see-other and then a success */
+        $this->network->answers(
+            $this->factory->createResponse(303)->withHeader('Location', '/v1/orders/7'),
+            $this->factory->createResponse()
+        );
+
+        /** @And a client following redirects */
+        $client = RedirectPolicy::upTo(maxHops: 5)->applyTo(client: $this->network, factory: $this->factory);
+
+        /** @When a POST with a header that is only about its body is sent */
+        $client->sendRequest(
+            $this->factory->createRequest('POST', 'https://api.example.com/v1/orders')
+                ->withBody($this->factory->createStream('{"amount":1000}'))
+                ->withHeader('If-Match', '"v1"')
+                ->withHeader($name, 'value')
+        );
+
+        /** @Then the GET does not carry it, and keeps the header that is not about the body */
+        self::assertSame(
+            ['Host' => ['api.example.com'], 'If-Match' => ['"v1"']],
+            $this->network->requestAt(1)->getHeaders()
+        );
     }
 
     #[DataProvider('refusedDowngrades')]
@@ -922,6 +985,19 @@ final class RedirectPolicyTest extends TestCase
             'Query against an empty base path' => ['http://a', '?y', 'http://a?y'],
             'Root against an empty base path'  => ['http://a', '/..', 'http://a/'],
             'Path against a root base path'    => ['http://a/', 'g', 'http://a/g']
+        ];
+    }
+
+    public static function contentHeaders(): array
+    {
+        return [
+            'Digest'         => ['Digest'],
+            'Expect'         => ['Expect'],
+            'Trailer'        => ['Trailer'],
+            'Repr-Digest'    => ['Repr-Digest'],
+            'Content-Range'  => ['Content-Range'],
+            'Last-Modified'  => ['Last-Modified'],
+            'Content-Digest' => ['Content-Digest']
         ];
     }
 

@@ -12,6 +12,7 @@ use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
 use Random\Randomizer;
@@ -26,13 +27,16 @@ use Test\TinyBlocks\Http\Unit\ReleaseProbingSleeper;
 use Test\TinyBlocks\Http\Unit\ScriptedClient;
 use Test\TinyBlocks\Http\Unit\SteppingClock;
 use TinyBlocks\Http\Client\Resilience\AttemptOutcome;
+use TinyBlocks\Http\Client\Resilience\Backoff;
 use TinyBlocks\Http\Client\Resilience\ExponentialBackoff;
 use TinyBlocks\Http\Client\Resilience\FixedDelay;
 use TinyBlocks\Http\Client\Resilience\RetryAfter;
 use TinyBlocks\Http\Client\Resilience\RetryingClient;
 use TinyBlocks\Http\Client\Resilience\RetryListener;
+use TinyBlocks\Http\Client\Resilience\Sleeper;
 use TinyBlocks\Http\Client\Resilience\SystemSleeper;
 use TinyBlocks\Http\Exceptions\ClientNotConfigured;
+use TinyBlocks\Time\Elapsed;
 use WeakReference;
 
 final class RetryingClientTest extends TestCase
@@ -159,6 +163,28 @@ final class RetryingClientTest extends TestCase
 
         /** @And the failed attempt was reported as a server error */
         self::assertSame([AttemptOutcome::SERVER_ERROR], array_column($this->listener->failures(), 'outcome'));
+    }
+
+    public function testSendRequestWhenTheDelayIsNegativeThenRetriesWithoutWaiting(): void
+    {
+        /** @Given a client whose backoff gives a negative delay */
+        $client = RetryingClient::create()
+            ->withClient(client: $this->network)
+            ->withBackoff(backoff: FixedDelay::ofMicroseconds(microseconds: -5))
+            ->withSleeper(sleeper: $this->sleeper)
+            ->build();
+
+        /** @And a network answering a server error and then a success */
+        $this->network->answers(new Psr17Factory()->createResponse(503), new Psr17Factory()->createResponse());
+
+        /** @When a request is sent */
+        $response = $client->sendRequest(new Psr17Factory()->createRequest('GET', self::URL));
+
+        /** @Then the retry succeeded */
+        self::assertSame(200, $response->getStatusCode());
+
+        /** @And the sleeper was asked to wait nothing */
+        self::assertSame([0], $this->sleeper->sleeps());
     }
 
     public function testSendRequestWhenNetworkKeepsFailingThenRethrowsTheLastFailure(): void
@@ -509,6 +535,62 @@ final class RetryingClientTest extends TestCase
         self::assertSame('ready', (string)$response->getBody());
     }
 
+    public function testSendRequestWhenTheBackoffNamesItsParameterDifferentlyThenItsDelayIsWaited(): void
+    {
+        /** @Given a backoff whose parameter has a name of its own */
+        $backoff = new class implements Backoff {
+            public function delayFor(int $failedAttempt): int
+            {
+                return ($failedAttempt * 1000);
+            }
+        };
+
+        /** @And a network that fails once and then answers */
+        $this->network->answers(new Psr17Factory()->createResponse(503), new Psr17Factory()->createResponse());
+
+        /** @And a client with that backoff */
+        $client = RetryingClient::create()
+            ->withClient(client: $this->network)
+            ->withBackoff(backoff: $backoff)
+            ->withSleeper(sleeper: $this->sleeper)
+            ->build();
+
+        /** @When a request is sent */
+        $client->sendRequest(new Psr17Factory()->createRequest('GET', self::URL));
+
+        /** @Then the delay of the first attempt is waited */
+        self::assertSame([1000], $this->sleeper->sleeps());
+    }
+
+    public function testSendRequestWhenTheSleeperNamesItsParameterDifferentlyThenReceivesTheDelay(): void
+    {
+        /** @Given a sleeper whose parameter has a name of its own */
+        $sleeper = new class implements Sleeper {
+            public int $slept = 0;
+
+            public function sleep(int $pause): void
+            {
+                $this->slept += $pause;
+            }
+        };
+
+        /** @And a network that fails once and then answers */
+        $this->network->answers(new Psr17Factory()->createResponse(503), new Psr17Factory()->createResponse());
+
+        /** @And a client with that sleeper */
+        $client = RetryingClient::create()
+            ->withClient(client: $this->network)
+            ->withBackoff(backoff: FixedDelay::ofMicroseconds(microseconds: 1500))
+            ->withSleeper(sleeper: $sleeper)
+            ->build();
+
+        /** @When a request is sent */
+        $client->sendRequest(new Psr17Factory()->createRequest('GET', self::URL));
+
+        /** @Then the delay is slept */
+        self::assertSame(1500, $sleeper->slept);
+    }
+
     public function testSendRequestWhenALaterAttemptSharesTheFirstDiscardedBodyThenThatBodyStaysOpen(): void
     {
         /** @Given an unavailable response carrying a body */
@@ -556,6 +638,40 @@ final class RetryingClientTest extends TestCase
 
         /** @Then the server error was released before the backoff wait */
         self::assertSame([['microseconds' => 250000, 'released' => true]], $sleeper->sleeps());
+    }
+
+    public function testSendRequestWhenTheListenerNamesItsParametersDifferentlyThenReceivesTheFailure(): void
+    {
+        /** @Given a listener whose parameters have names of their own */
+        $listener = new class implements RetryListener {
+            public array $failure = [];
+
+            public function attemptFailed(
+                Elapsed $span,
+                AttemptOutcome $reason,
+                RequestInterface $message,
+                int $failureNumber
+            ): void {
+                $this->failure = [$span->toMilliseconds(), $reason, (string)$message->getUri(), $failureNumber];
+            }
+        };
+
+        /** @And a network that fails once and then answers */
+        $this->network->answers(new Psr17Factory()->createResponse(503), new Psr17Factory()->createResponse());
+
+        /** @And a client with that listener */
+        $client = RetryingClient::create()
+            ->withClock(clock: new SteppingClock(startingAt: 1000000, stepInNanoseconds: 5000000))
+            ->withClient(client: $this->network)
+            ->withSleeper(sleeper: $this->sleeper)
+            ->withListener(listener: $listener)
+            ->build();
+
+        /** @When a request is sent */
+        $client->sendRequest(new Psr17Factory()->createRequest('GET', self::URL));
+
+        /** @Then the failure is reported to it */
+        self::assertSame([5.0, AttemptOutcome::SERVER_ERROR, self::URL, 1], $listener->failure);
     }
 
     public function testSendRequestWhenRetryAfterIsHonoredThenReleasesTheDiscardedResponseBeforeWaiting(): void
@@ -638,6 +754,7 @@ final class RetryingClientTest extends TestCase
             'PUT method'                         => ['PUT', [], 3],
             'POST method'                        => ['POST', [], 1],
             'PATCH method'                       => ['PATCH', [], 1],
+            'QUERY method'                       => ['QUERY', [], 3],
             'DELETE method'                      => ['DELETE', [], 3],
             'method without a case'              => ['PURGE', [], 1],
             'POST with an idempotency key'       => ['POST', ['Idempotency-Key' => 'order-4211'], 3],

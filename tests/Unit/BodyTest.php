@@ -6,7 +6,9 @@ namespace Test\TinyBlocks\Http\Unit;
 
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use TinyBlocks\Http\Body;
+use TinyBlocks\Http\Exceptions\ResponseBodyIsIncomplete;
 
 final class BodyTest extends TestCase
 {
@@ -23,5 +25,17 @@ final class BodyTest extends TestCase
 
         /** @Then it carries the decoded payload */
         self::assertSame(['id' => 1, 'name' => 'dragon'], $body->toArray());
+    }
+
+    public function testFromResponseWhenTheConnectionFailsThenThrowsResponseBodyIsIncomplete(): void
+    {
+        /** @Given a body whose connection fails after its first bytes */
+        $stream = new BrokenStream(failure: new RuntimeException('connection reset'), payload: '{"id":1');
+
+        /** @Then an exception telling the body is incomplete is raised */
+        $this->expectException(ResponseBodyIsIncomplete::class);
+
+        /** @When creating the body from a response carrying it */
+        Body::fromResponse(response: new Psr17Factory()->createResponse()->withBody($stream));
     }
 }

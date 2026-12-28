@@ -10,6 +10,10 @@ use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use TinyBlocks\Http\Cookie;
+use TinyBlocks\Http\Exceptions\CookieDomainIsInvalid;
+use TinyBlocks\Http\Exceptions\CookieNameIsInvalid;
+use TinyBlocks\Http\Exceptions\CookiePathIsInvalid;
+use TinyBlocks\Http\Exceptions\CookieValueIsInvalid;
 use TinyBlocks\Http\SameSite;
 
 final class CookieTest extends TestCase
@@ -115,6 +119,30 @@ final class CookieTest extends TestCase
         self::assertSame(['Set-Cookie' => ['session=abc']], $base->toArray());
     }
 
+    public function testWithMaxAgeWhenSecondsAreNegativeThenWritesZero(): void
+    {
+        /** @Given a cookie */
+        $cookie = Cookie::create(name: 'session', value: 'abc');
+
+        /** @When it is given a lifetime that is already over */
+        $updated = $cookie->withMaxAge(seconds: -5);
+
+        /** @Then the lifetime is zero, because the grammar has no negative one */
+        self::assertSame(['Set-Cookie' => ['session=abc; Max-Age=0']], $updated->toArray());
+    }
+
+    public function testWithPathWhenNameHasAPrefixThenTheGivenPathWins(): void
+    {
+        /** @Given a cookie bound to its host */
+        $cookie = Cookie::create(name: '__Host-session', value: 'abc');
+
+        /** @When another path is given */
+        $moved = $cookie->withPath(path: '/account');
+
+        /** @Then the cookie carries the given path */
+        self::assertSame(['Set-Cookie' => ['__Host-session=abc; Path=/account; Secure']], $moved->toArray());
+    }
+
     public function testWithValueWhenForbiddenCharacterGivenThenThrows(): void
     {
         /** @Given a valid cookie */
@@ -152,6 +180,68 @@ final class CookieTest extends TestCase
         self::assertSame(['Set-Cookie' => ['session=initial']], $original->toArray());
     }
 
+    public function testExpiredWhenInvokedThenLeavesTheOriginalUntouched(): void
+    {
+        /** @Given a cookie */
+        $cookie = Cookie::create(name: 'session', value: 'abc');
+
+        /** @When its deletion is built from it */
+        $cookie->expired();
+
+        /** @Then the cookie keeps its value */
+        self::assertSame(['Set-Cookie' => ['session=abc']], $cookie->toArray());
+    }
+
+    public function testWithExpiresWhenOtherAttributesExistThenKeepsThem(): void
+    {
+        /** @Given a cookie with a path */
+        $cookie = Cookie::create(name: 'session', value: 'abc')->withPath(path: '/account');
+
+        /** @When Expires is set */
+        $updated = $cookie->withExpires(expires: new DateTimeImmutable('2030-01-15 12:00:00 UTC'));
+
+        /** @Then the path is still there */
+        $expected = 'session=abc; Expires=Tue, 15 Jan 2030 12:00:00 GMT; Path=/account';
+        self::assertSame(['Set-Cookie' => [$expected]], $updated->toArray());
+    }
+
+    public function testCreateWhenInvalidNameGivenThenCookieNameIsInvalid(): void
+    {
+        /** @Given a name with a space */
+        $name = 'session id';
+
+        /** @Then the refusal is a public exception of the library */
+        $this->expectException(CookieNameIsInvalid::class);
+
+        /** @When a cookie is created with it */
+        Cookie::create(name: $name, value: 'abc');
+    }
+
+    #[DataProvider('prefixedCookieProvider')]
+    public function testCreateWhenNameHasAPrefixThenCarriesWhatItRequires(string $name, string $expected): void
+    {
+        /** @Given a name that browsers may only accept with certain attributes */
+
+        /** @When a cookie is created with it */
+        $cookie = Cookie::create(name: $name, value: 'abc');
+
+        /** @Then the cookie carries those attributes */
+        self::assertSame(['Set-Cookie' => [$expected]], $cookie->toArray());
+    }
+
+    public function testExpireWhenNameHasAPrefixThenCarriesWhatItRequires(): void
+    {
+        /** @Given the name of a cookie bound to its host */
+        $name = '__Host-session';
+
+        /** @When the cookie is expired */
+        $cookie = Cookie::expire(name: $name);
+
+        /** @Then the browser accepts the deletion */
+        $expected = '__Host-session=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; Secure';
+        self::assertSame(['Set-Cookie' => [$expected]], $cookie->toArray());
+    }
+
     public function testCreateWhenForbiddenCharacterInValueGivenThenThrows(): void
     {
         /** @Then an exception indicating the value is invalid is thrown */
@@ -159,6 +249,50 @@ final class CookieTest extends TestCase
 
         /** @When creating a cookie with the invalid value */
         Cookie::create(name: 'session', value: 'abc;def');
+    }
+
+    public function testExpiredWhenInvokedThenKeepsWhatIdentifiesTheCookie(): void
+    {
+        /** @Given a cookie built as it was created, with a lifetime */
+        $cookie = Cookie::create(name: 'session', value: 'abc')
+            ->httpOnly()
+            ->withPath(path: '/account')
+            ->withDomain(domain: 'example.com')
+            ->withMaxAge(seconds: 3600)
+            ->partitioned()
+            ->withSameSite(sameSite: SameSite::NONE);
+
+        /** @When its deletion is built from it */
+        $expired = $cookie->expired();
+
+        /** @Then only the value and the lifetime change */
+        $expected = 'session=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/account; Domain=example.com; '
+            . 'Secure; HttpOnly; SameSite=None; Partitioned';
+        self::assertSame(['Set-Cookie' => [$expected]], $expired->toArray());
+    }
+
+    public function testCreateWhenInvalidValueGivenThenCookieValueIsInvalid(): void
+    {
+        /** @Given a value with a space */
+        $value = 'abc def';
+
+        /** @Then the refusal is a public exception of the library */
+        $this->expectException(CookieValueIsInvalid::class);
+
+        /** @When a cookie is created with it */
+        Cookie::create(name: 'session', value: $value);
+    }
+
+    public function testWithPathWhenInvalidPathGivenThenCookiePathIsInvalid(): void
+    {
+        /** @Given a cookie */
+        $cookie = Cookie::create(name: 'session', value: 'abc');
+
+        /** @Then the refusal is a public exception of the library */
+        $this->expectException(CookiePathIsInvalid::class);
+
+        /** @When an invalid path is given */
+        $cookie->withPath(path: '/a;b');
     }
 
     public function testPartitionedWhenInvokedThenAutomaticallyEnablesSecure(): void
@@ -223,6 +357,18 @@ final class CookieTest extends TestCase
 
         /** @Then Secure appears exactly once, in the same position */
         self::assertSame(['Set-Cookie' => [$expected]], $actual);
+    }
+
+    public function testWithDomainWhenInvalidDomainGivenThenCookieDomainIsInvalid(): void
+    {
+        /** @Given a cookie */
+        $cookie = Cookie::create(name: 'session', value: 'abc');
+
+        /** @Then the refusal is a public exception of the library */
+        $this->expectException(CookieDomainIsInvalid::class);
+
+        /** @When an invalid domain is given */
+        $cookie->withDomain(domain: 'example .com');
     }
 
     public function testWithValueWhenInvokedThenReturnsNewInstanceWithReplacedValue(): void
@@ -356,6 +502,17 @@ final class CookieTest extends TestCase
             'Domain with double quote' => ['"example.com"'],
             'Domain with backslash'    => ['example\\com'],
             'Domain with control char' => ["example\x00.com"]
+        ];
+    }
+
+    public static function prefixedCookieProvider(): array
+    {
+        return [
+            'Host prefix'              => ['__Host-session', '__Host-session=abc; Path=/; Secure'],
+            'Secure prefix'            => ['__Secure-session', '__Secure-session=abc; Secure'],
+            'Prefix in another casing' => ['__hOST-session', '__hOST-session=abc; Path=/; Secure'],
+            'Prefix without its dash'  => ['__Host', '__Host=abc'],
+            'Prefix inside the name'   => ['my__Host-session', 'my__Host-session=abc']
         ];
     }
 

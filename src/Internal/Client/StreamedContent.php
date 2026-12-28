@@ -8,17 +8,15 @@ use Psr\Http\Message\StreamInterface;
 use TinyBlocks\Http\Body;
 use TinyBlocks\Http\Exceptions\ResponseStreamIsClosed;
 use TinyBlocks\Http\Exceptions\ResponseStreamIsConsumed;
-use TinyBlocks\Http\Internal\BoundedContent;
+use TinyBlocks\Http\Internal\Stream\StreamContent;
 
 final class StreamedContent implements ResponseContent
 {
-    private bool $isClosed = false;
-
     private ?string $content = null;
 
     private ?BufferedContent $buffered = null;
 
-    private function __construct(private readonly StreamInterface $stream, private readonly ?int $maxBytes)
+    private function __construct(private ?StreamInterface $stream, private readonly ?int $maxBytes)
     {
     }
 
@@ -36,8 +34,8 @@ final class StreamedContent implements ResponseContent
 
     public function close(): void
     {
-        $this->isClosed = true;
-        $this->stream->close();
+        $this->stream?->close();
+        $this->stream = null;
     }
 
     public function stream(): StreamInterface
@@ -46,11 +44,7 @@ final class StreamedContent implements ResponseContent
             throw ResponseStreamIsConsumed::create();
         }
 
-        if ($this->isClosed) {
-            throw ResponseStreamIsClosed::create();
-        }
-
-        return $this->stream;
+        return ($this->stream ?? throw ResponseStreamIsClosed::create());
     }
 
     public function content(): string
@@ -62,7 +56,7 @@ final class StreamedContent implements ResponseContent
         $stream = $this->stream();
 
         try {
-            $this->content = BoundedContent::from(stream: $stream, maxBytes: $this->maxBytes)->toString();
+            $this->content = StreamContent::of(stream: $stream)->upTo(maxBytes: $this->maxBytes);
         } finally {
             $this->close();
         }

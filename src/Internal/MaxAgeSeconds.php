@@ -14,6 +14,6 @@ final class MaxAgeSeconds
 
     public static function of(int|MaxAge $maxAge): int
     {
-        return is_int($maxAge) ? $maxAge : $maxAge->value;
+        return is_int($maxAge) ? max(0, $maxAge) : $maxAge->value;
     }
 }

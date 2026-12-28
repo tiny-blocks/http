@@ -21,6 +21,8 @@ use TinyBlocks\Time\SystemMonotonicClock;
  * to three. The <code>Retry-After</code> header is ignored unless a {@see RetryAfter} policy
  * is given.</p>
  *
+ * <p>Each call changes the builder itself and returns it, so start a new one for each client.</p>
+ *
  * <p><strong>Every method is retried by default, POST and PATCH included.</strong> Ask for
  * {@see RetryingClientBuilder::withIdempotentRequestsOnly()} when a request applied twice does harm.</p>
  */
@@ -156,7 +158,7 @@ final class RetryingClientBuilder
     /**
      * Keeps the retries to the requests that are safe to repeat and returns the builder.
      *
-     * <p>They are the ones whose method is idempotent (GET, HEAD, PUT, DELETE, OPTIONS and TRACE) and the ones
+     * <p>They are the ones whose method is idempotent (GET, HEAD, PUT, QUERY, DELETE, OPTIONS and TRACE) and the ones
      * carrying an <code>Idempotency-Key</code> header. Any other request, such as a POST without the header, is
      * sent once.</p>
      *

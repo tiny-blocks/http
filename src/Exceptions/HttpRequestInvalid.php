@@ -6,6 +6,7 @@ namespace TinyBlocks\Http\Exceptions;
 
 use Psr\Http\Client\RequestExceptionInterface;
 use RuntimeException;
+use SensitiveParameter;
 use Throwable;
 use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\Internal\RedactedText;
@@ -24,9 +25,9 @@ final class HttpRequestInvalid extends RuntimeException implements TransportFail
     private readonly string $reason;
 
     private function __construct(
-        private readonly string $url,
+        #[SensitiveParameter] private readonly string $url,
         private readonly Method $method,
-        string $reason,
+        #[SensitiveParameter] string $reason,
         ?Throwable $previous = null
     ) {
         $template = HttpRequestInvalid::REASON_TEMPLATE;
@@ -46,9 +47,9 @@ final class HttpRequestInvalid extends RuntimeException implements TransportFail
      * @return HttpRequestInvalid The composed request-invalid exception.
      */
     public static function from(
-        string $url,
+        #[SensitiveParameter] string $url,
         Method $method,
-        string $reason,
+        #[SensitiveParameter] string $reason,
         ?Throwable $previous = null
     ): HttpRequestInvalid {
         return new HttpRequestInvalid(url: $url, method: $method, reason: $reason, previous: $previous);

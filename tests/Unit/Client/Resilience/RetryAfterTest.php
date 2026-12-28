@@ -50,6 +50,22 @@ final class RetryAfterTest extends TestCase
             ->build();
     }
 
+    public function testDelayForWhenTheDateIsInThePastThenIsZero(): void
+    {
+        /** @Given a policy that reads the time from a fixed clock */
+        $retryAfter = RetryAfter::upTo(seconds: 30)
+            ->withClock(clock: new FixedWallClock(instant: Instant::fromString(value: self::NOW)));
+
+        /** @And a response whose date is a minute before that time */
+        $response = $this->factory->createResponse(503)->withHeader('Retry-After', 'Wed, 09 Dec 2026 11:59:00 GMT');
+
+        /** @When the delay is asked */
+        $delay = $retryAfter->delayFor(response: $response);
+
+        /** @Then there is nothing to wait */
+        self::assertSame(0, $delay);
+    }
+
     public function testSendRequestWhenTooManyRequestsThenRetriesAndSucceeds(): void
     {
         /** @Given a network throttling the first attempt and then succeeding */

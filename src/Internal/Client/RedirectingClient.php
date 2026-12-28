@@ -22,18 +22,18 @@ final readonly class RedirectingClient implements ClientInterface
     {
         $current = $request;
         $response = $this->client->sendRequest($current);
+        $redirect = Redirect::from(response: $response);
 
-        for ($hop = 1; $this->redirected->follows(request: $current, response: $response); $hop++) {
-            $status = $response->getStatusCode();
-            $location = $response->getHeaderLine(RedirectedRequest::LOCATION);
+        for ($hop = 1; $redirect->isFollowedBy(request: $current); $hop++) {
             unset($response);
 
             if ($hop > $this->maxHops) {
                 throw RedirectLimitExceeded::after(maxHops: $this->maxHops, request: $current);
             }
 
-            $current = $this->redirected->after(status: $status, request: $current, location: $location);
+            $current = $this->redirected->after(request: $current, redirect: $redirect);
             $response = $this->client->sendRequest($current);
+            $redirect = Redirect::from(response: $response);
         }
 
         return $response;

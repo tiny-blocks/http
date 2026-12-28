@@ -21,7 +21,7 @@ final readonly class RedactedText
             $text
         ));
 
-        return new RedactedText(value: (string)$value);
+        return new RedactedText(value: ControlCharacters::in(text: (string)$value)->escaped());
     }
 
     public function toString(): string

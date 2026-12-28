@@ -6,7 +6,7 @@ namespace TinyBlocks\Http\Server\Decoded;
 
 use Psr\Http\Message\ServerRequestInterface;
 use TinyBlocks\Http\Attribute;
-use TinyBlocks\Http\Internal\Server\Request\RouteParameterResolver;
+use TinyBlocks\Http\Internal\Server\Request\RouteScope;
 
 /**
  * Typed accessor for the URI of an incoming HTTP request, including route attributes and query parameters.
@@ -15,13 +15,10 @@ use TinyBlocks\Http\Internal\Server\Request\RouteParameterResolver;
  */
 final readonly class Uri
 {
-    private const string ROUTE = '__route__';
+    private const string ROUTE = RouteScope::DEFAULT;
 
-    private function __construct(
-        private ServerRequestInterface $request,
-        private RouteParameterResolver $resolver,
-        private string $routeAttributeName
-    ) {
+    private function __construct(private RouteScope $scope, private ServerRequestInterface $request)
+    {
     }
 
     /**
@@ -32,11 +29,7 @@ final readonly class Uri
      */
     public static function from(ServerRequestInterface $request): Uri
     {
-        return new Uri(
-            request: $request,
-            resolver: RouteParameterResolver::from(request: $request),
-            routeAttributeName: Uri::ROUTE
-        );
+        return new Uri(scope: RouteScope::of(attributeName: Uri::ROUTE), request: $request);
     }
 
     /**
@@ -47,13 +40,7 @@ final readonly class Uri
      */
     public function get(string $key): Attribute
     {
-        $attributeValue = $this->resolver->resolveAttribute(
-            key: $key,
-            attributeName: $this->routeAttributeName,
-            scanKnownAttributes: $this->routeAttributeName === Uri::ROUTE
-        );
-
-        return Attribute::from(value: $attributeValue);
+        return Attribute::from(value: $this->scope->valueOf(key: $key, request: $this->request));
     }
 
     /**
@@ -88,11 +75,7 @@ final readonly class Uri
      */
     public function route(string $name = Uri::ROUTE): Uri
     {
-        return new Uri(
-            request: $this->request,
-            resolver: $this->resolver,
-            routeAttributeName: $name
-        );
+        return new Uri(scope: RouteScope::of(attributeName: $name), request: $this->request);
     }
 
     /**

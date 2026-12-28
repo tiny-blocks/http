@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace TinyBlocks\Http\Internal;
 
 use JsonException;
-use TinyBlocks\Http\Exceptions\ResponseBodyIsNotJson;
 
 final readonly class JsonPayload
 {
@@ -32,6 +31,16 @@ final readonly class JsonPayload
         return new JsonPayload(data: is_array($decoded) ? $decoded : null, failure: null);
     }
 
+    public static function fromFields(array $fields): JsonPayload
+    {
+        return new JsonPayload(data: $fields, failure: null);
+    }
+
+    public function failure(): ?JsonException
+    {
+        return $this->failure;
+    }
+
     public function toArray(): array
     {
         return ($this->data ?? []);
@@ -40,12 +49,5 @@ final readonly class JsonPayload
     public function isDecoded(): bool
     {
         return !is_null($this->data);
-    }
-
-    public function ensureDecoded(): void
-    {
-        if (!$this->isDecoded()) {
-            throw ResponseBodyIsNotJson::from(exception: $this->failure);
-        }
     }
 }

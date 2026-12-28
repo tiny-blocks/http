@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Forwarded;
 
+use SensitiveParameter;
 use TinyBlocks\Http\ForwardedNode;
 
 enum ParameterName: string
@@ -13,7 +14,7 @@ enum ParameterName: string
     case HOST = 'host';
     case PROTO = 'proto';
 
-    public function canonical(string $value): string
+    public function canonical(#[SensitiveParameter] string $value): string
     {
         return match ($this) {
             self::BY, self::FOR => ForwardedNode::from(value: $value)->toString(),

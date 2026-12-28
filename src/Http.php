@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http;
 
+use SensitiveParameter;
 use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\Client\Response;
 use TinyBlocks\Http\Client\Transport;
@@ -19,18 +20,21 @@ use TinyBlocks\Http\Internal\Client\RequestResolver;
  * the Transport. Constructed via the fluent builder returned by <code>Http::create()</code>
  * or the explicit factory <code>Http::with()</code>.
  *
- * Path normalization of the remote URL (for example collapsing <code>...</code> segments) is the
- * responsibility of the remote server.
+ * <p>A request cannot leave the base URL. One whose path goes above it through <code>..</code> segments, plain or
+ * percent-encoded, is refused. Every other path is sent as given, and the PSR-18 client or the server resolves the
+ * <code>..</code> segments left in it.</p>
  */
 final readonly class Http
 {
     private RequestResolver $resolver;
 
-    private function __construct(string $baseUrl, private Transport $transport, ?Headers $defaultHeaders)
-    {
-        $baseUrl = BaseUrl::from(value: $baseUrl);
+    private function __construct(
+        #[SensitiveParameter] string $baseUrl,
+        private Transport $transport,
+        ?Headers $defaultHeaders
+    ) {
         $this->resolver = RequestResolver::withBaseUrl(
-            baseUrl: $baseUrl->toString(),
+            baseUrl: BaseUrl::from(value: $baseUrl),
             defaultHeaders: ($defaultHeaders ?? Headers::empty())
         );
     }
@@ -48,8 +52,11 @@ final readonly class Http
      * @return Http A configured Http facade.
      * @throws BaseUrlIsInvalid If the base URL is not an accepted form.
      */
-    public static function with(string $baseUrl, Transport $transport, ?Headers $defaultHeaders = null): Http
-    {
+    public static function with(
+        #[SensitiveParameter] string $baseUrl,
+        Transport $transport,
+        ?Headers $defaultHeaders = null
+    ): Http {
         return new Http(baseUrl: $baseUrl, transport: $transport, defaultHeaders: $defaultHeaders);
     }
 
@@ -57,7 +64,7 @@ final readonly class Http
      * Returns a fluent builder used to assemble an Http instance.
      *
      * Both a transport and a base URL must be supplied through the builder
-     * before calling build(); otherwise HttpConfigurationInvalid is raised.
+     * before calling build(). Otherwise, HttpConfigurationInvalid is raised.
      *
      * @return HttpBuilder A new, empty builder.
      */
@@ -71,7 +78,7 @@ final readonly class Http
      *
      * The request is first resolved against the configured base URL and the JSON defaults
      * (Accept: application/json, Content-Type: application/json), which custom headers in the
-     * request override. A path that escapes the base URL raises
+     * request override and {@see Request::withoutHeader()} removes. A path that escapes the base URL raises
      * MalformedPath before the transport is invoked. Transport-level failures
      * surface as HttpException subclasses.
      *
@@ -81,6 +88,6 @@ final readonly class Http
      */
     public function send(Request $request): Response
     {
-        return $this->transport->send(request: $this->resolver->resolve(request: $request));
+        return $this->transport->send($this->resolver->resolve(request: $request));
     }
 }

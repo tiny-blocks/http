@@ -6,10 +6,12 @@ namespace TinyBlocks\Http;
 
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use TinyBlocks\Http\Exceptions\ResponseBodyIsIncomplete;
 use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
-use TinyBlocks\Http\Internal\BoundedContent;
+use TinyBlocks\Http\Exceptions\ResponseStreamIsClosed;
 use TinyBlocks\Http\Internal\JsonPayload;
 use TinyBlocks\Http\Internal\Server\Request\RequestPayload;
+use TinyBlocks\Http\Internal\Stream\StreamContent;
 
 /**
  * Decoded payload of an HTTP message, represented as an associative array.
@@ -47,15 +49,14 @@ final readonly class Body
      * @param int|null $maxBytes The byte ceiling applied to the response body, or null for the 16 MiB default.
      * @return Body A Body carrying the decoded payload, or an empty Body when decoding fails.
      * @throws ResponseBodyTooLarge If the response body exceeds the byte ceiling.
+     * @throws ResponseStreamIsClosed If the stream of the response is closed or detached.
+     * @throws ResponseBodyIsIncomplete If the connection fails while the body is read.
      */
     public static function fromResponse(ResponseInterface $response, ?int $maxBytes = null): Body
     {
-        $content = BoundedContent::from(
-            stream: $response->getBody(),
-            maxBytes: $maxBytes
-        );
+        $content = StreamContent::of(stream: $response->getBody())->upTo(maxBytes: $maxBytes);
 
-        return new Body(data: JsonPayload::from(content: $content->toString())->toArray());
+        return new Body(data: JsonPayload::from(content: $content)->toArray());
     }
 
     /**

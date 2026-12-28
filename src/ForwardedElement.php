@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http;
 
+use SensitiveParameter;
 use TinyBlocks\Http\Exceptions\ForwardedIsInvalid;
 use TinyBlocks\Http\Internal\Forwarded\ParameterName;
 use TinyBlocks\Http\Internal\Forwarded\Parameters;
@@ -42,7 +43,7 @@ final readonly class ForwardedElement
      * @return ForwardedElement The created instance.
      * @throws ForwardedIsInvalid If the value does not follow RFC 7239, has no parameter, or repeats one.
      */
-    public static function from(string $value): ForwardedElement
+    public static function from(#[SensitiveParameter] string $value): ForwardedElement
     {
         return new ForwardedElement(parameters: Parameters::from(value: $value));
     }
@@ -117,7 +118,7 @@ final readonly class ForwardedElement
      * @return ForwardedElement A new instance carrying the host.
      * @throws ForwardedIsInvalid If the value is not a host with an optional port.
      */
-    public function withHost(string $host): ForwardedElement
+    public function withHost(#[SensitiveParameter] string $host): ForwardedElement
     {
         return new ForwardedElement(parameters: $this->parameters->with(name: ParameterName::HOST, value: $host));
     }
@@ -129,7 +130,7 @@ final readonly class ForwardedElement
      * @return ForwardedElement A new instance carrying the protocol.
      * @throws ForwardedIsInvalid If the value is not a URI scheme name.
      */
-    public function withProto(string $proto): ForwardedElement
+    public function withProto(#[SensitiveParameter] string $proto): ForwardedElement
     {
         return new ForwardedElement(parameters: $this->parameters->with(name: ParameterName::PROTO, value: $proto));
     }

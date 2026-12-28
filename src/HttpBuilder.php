@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http;
 
+use SensitiveParameter;
 use TinyBlocks\Http\Client\Transport;
 use TinyBlocks\Http\Exceptions\BaseUrlIsInvalid;
 use TinyBlocks\Http\Exceptions\BaseUrlIsNotHttps;
@@ -13,7 +14,7 @@ use TinyBlocks\Http\Internal\Client\BaseUrl;
 /**
  * Fluent builder for <code>Http</code> instances.
  *
- * Accepts a base URL and Transport in any order; the configuration is validated only when
+ * Accepts a base URL and Transport in any order. A missing one is reported only when
  * <code>HttpBuilder::build()</code> is called.
  */
 final readonly class HttpBuilder
@@ -35,7 +36,7 @@ final readonly class HttpBuilder
      * and withTransport() before this call.
      *
      * @return Http A configured Http facade.
-     * @throws BaseUrlIsInvalid If the base URL given to the constructor is not empty, http://, or https://.
+     * @throws BaseUrlIsInvalid If the base URL given to the constructor is not an accepted form.
      * @throws BaseUrlIsNotHttps If only https is accepted and the base URL is empty or not https.
      * @throws HttpConfigurationInvalid When the base URL or the transport is missing.
      */
@@ -63,10 +64,10 @@ final readonly class HttpBuilder
      *
      * @param string $url The absolute base URL prepended to every request path.
      * @return HttpBuilder A new builder instance.
-     * @throws BaseUrlIsInvalid If the URL is not empty, http://, or https://. Validation happens immediately,
-     *                          before build() is called.
+     * @throws BaseUrlIsInvalid If the URL is not empty and is not an http:// or https:// URL with a valid host and
+     *                          port and no fragment. Validation happens immediately, before build() is called.
      */
-    public function withBaseUrl(string $url): HttpBuilder
+    public function withBaseUrl(#[SensitiveParameter] string $url): HttpBuilder
     {
         $baseUrl = BaseUrl::from(value: $url);
 

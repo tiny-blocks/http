@@ -11,7 +11,6 @@ use TinyBlocks\Http\Internal\Client\Origin;
 use TinyBlocks\Http\Internal\Client\ReferencePath;
 use TinyBlocks\Http\Internal\Client\Resilience\HttpDateYear;
 use TinyBlocks\Http\Internal\Client\Resilience\Microseconds;
-use TinyBlocks\Http\Internal\Client\StatusCode;
 use TinyBlocks\Http\Internal\MaxAgeSeconds;
 
 final class StaticSurfaceTest extends TestCase
@@ -36,7 +35,6 @@ final class StaticSurfaceTest extends TestCase
     {
         return [
             'Origin'          => ['surface' => Origin::class],
-            'Status code'     => ['surface' => StatusCode::class],
             'Microseconds'    => ['surface' => Microseconds::class],
             'HTTP date year'  => ['surface' => HttpDateYear::class],
             'Reference path'  => ['surface' => ReferencePath::class],

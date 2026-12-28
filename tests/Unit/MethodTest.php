@@ -63,6 +63,7 @@ final class MethodTest extends TestCase
         return [
             'GET'     => ['method' => Method::GET],
             'HEAD'    => ['method' => Method::HEAD],
+            'QUERY'   => ['method' => Method::QUERY],
             'OPTIONS' => ['method' => Method::OPTIONS],
             'TRACE'   => ['method' => Method::TRACE]
         ];
@@ -85,6 +86,7 @@ final class MethodTest extends TestCase
             'GET'     => ['method' => Method::GET],
             'PUT'     => ['method' => Method::PUT],
             'HEAD'    => ['method' => Method::HEAD],
+            'QUERY'   => ['method' => Method::QUERY],
             'TRACE'   => ['method' => Method::TRACE],
             'DELETE'  => ['method' => Method::DELETE],
             'OPTIONS' => ['method' => Method::OPTIONS]

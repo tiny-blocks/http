@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace Test\TinyBlocks\Http\Unit\Client\Transports;
 
 use GuzzleHttp\Exception\ResponseTransferException;
+use GuzzleHttp\Psr7\HttpFactory;
+use InvalidArgumentException;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
+use RuntimeException;
+use Test\TinyBlocks\Http\Unit\BrokenStream;
 use Test\TinyBlocks\Http\Unit\CapturingClient;
 use Test\TinyBlocks\Http\Unit\ChunkedStream;
 use Test\TinyBlocks\Http\Unit\DrainedStream;
@@ -29,9 +33,11 @@ use TinyBlocks\Http\ContentType;
 use TinyBlocks\Http\Exceptions\HttpNetworkFailed;
 use TinyBlocks\Http\Exceptions\HttpRequestFailed;
 use TinyBlocks\Http\Exceptions\HttpRequestInvalid;
+use TinyBlocks\Http\Exceptions\ResponseBodyIsIncomplete;
 use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
 use TinyBlocks\Http\Headers;
 use TinyBlocks\Http\Http;
+use TinyBlocks\Http\Method;
 
 final class NetworkTransportTest extends TestCase
 {
@@ -327,6 +333,62 @@ final class NetworkTransportTest extends TestCase
 
         /** @Then the response code is correct */
         self::assertSame(Code::OK, $response->code());
+    }
+
+    public function testSendWhenTheFactoryRefusesTheUrlThenThrowsHttpRequestInvalid(): void
+    {
+        /** @Given an Http over a factory that refuses invalid UTF-8 in a URL */
+        $http = Http::with(baseUrl: 'https://user:SECRET@api.example.com', transport: NetworkTransport::with(
+            client: CapturingClient::returningStatus(statusCode: 200),
+            factory: new HttpFactory()
+        ));
+
+        try {
+            /** @When a request with such a URL is sent */
+            $http->send(request: Request::get(url: "/caf\xE9", queryParameters: ['token' => 'SECRET']));
+            self::fail('HttpRequestInvalid was expected.');
+        } catch (HttpRequestInvalid $exception) {
+            /** @Then the message names the request without its secrets */
+            self::assertStringStartsWith(
+                "Request is invalid for GET https://api.example.com/caf\xE9: ",
+                $exception->getMessage()
+            );
+            self::assertStringNotContainsString('SECRET', $exception->getMessage());
+
+            /** @And the reason is the one of the factory */
+            self::assertStringStartsWith('Unable to parse URI', $exception->reason());
+
+            /** @And the exception of the factory is kept */
+            self::assertInstanceOf(InvalidArgumentException::class, $exception->getPrevious());
+        }
+    }
+
+    public function testSendWhenTheConnectionFailsInTheBodyThenThrowsHttpNetworkFailed(): void
+    {
+        /** @Given a client */
+        $client = new ScriptedClient();
+
+        /** @And it answers with a body whose connection fails after its first bytes */
+        $client->answers($this->factory->createResponse()->withBody(
+            new BrokenStream(failure: new RuntimeException('connection reset'), payload: '{"id":1')
+        ));
+
+        try {
+            /** @When a request is sent through a buffering transport */
+            NetworkTransport::with(client: $client, factory: $this->factory)
+                ->send(request: Request::post(url: 'https://api.example.com/dragons'));
+            self::fail('HttpNetworkFailed was expected.');
+        } catch (HttpNetworkFailed $failure) {
+            /** @Then the failure names the request */
+            self::assertSame('https://api.example.com/dragons', $failure->url());
+            self::assertSame(Method::POST, $failure->method());
+
+            /** @And the reason */
+            self::assertSame('Response body could not be read to its end: connection reset', $failure->reason());
+
+            /** @And the failure of the body is preserved */
+            self::assertInstanceOf(ResponseBodyIsIncomplete::class, $failure->getPrevious());
+        }
     }
 
     public function testSendWhenClientRaisesNetworkExceptionThenThrowsHttpNetworkFailed(): void

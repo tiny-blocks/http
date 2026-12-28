@@ -8,8 +8,14 @@ use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Test\TinyBlocks\Http\Models\Color;
+use Test\TinyBlocks\Http\Models\Reference;
+use Test\TinyBlocks\Http\Models\Status;
 use Throwable;
 use TinyBlocks\Http\Client\Request;
+use TinyBlocks\Http\Client\Response;
+use TinyBlocks\Http\Client\Transport;
+use TinyBlocks\Http\Client\Transports\InMemoryTransport;
 use TinyBlocks\Http\Client\Transports\NetworkTransport;
 use TinyBlocks\Http\Code;
 use TinyBlocks\Http\Exceptions\BaseUrlIsInvalid;
@@ -21,6 +27,7 @@ use TinyBlocks\Http\Exceptions\TransportFailure;
 use TinyBlocks\Http\Headers;
 use TinyBlocks\Http\Http;
 use TinyBlocks\Http\Method;
+use TinyBlocks\Time\Instant;
 
 final class HttpTest extends TestCase
 {
@@ -71,6 +78,19 @@ final class HttpTest extends TestCase
         self::assertSame(Code::OK, $response->code());
     }
 
+    #[DataProvider('usableBaseUrls')]
+    public function testSendWhenBaseUrlIsUnusualThenStaysUnderIt(string $baseUrl, string $expected): void
+    {
+        /** @Given a transport that keeps the requests it receives */
+        $transport = InMemoryTransport::with(responses: [Response::with(code: Code::OK)]);
+
+        /** @When a request is sent under the base URL */
+        Http::with(baseUrl: $baseUrl, transport: $transport)->send(request: Request::get(url: '/dragons'));
+
+        /** @Then the base URL is kept as given */
+        self::assertSame($expected, $transport->lastReceivedRequest()?->url());
+    }
+
     public function testWithWhenHttpGivenThenAcceptsWithoutThrowing(): void
     {
         /** @Given a transport seeded with a response */
@@ -84,6 +104,30 @@ final class HttpTest extends TestCase
 
         /** @Then an Http instance is returned without throwing */
         self::assertInstanceOf(Http::class, $http);
+    }
+
+    public function testSendWhenQueryCarriesObjectsThenNoneIsDropped(): void
+    {
+        /** @Given a client */
+        $client = CapturingClient::returningStatus(statusCode: 200);
+
+        /** @And an Http over it */
+        $http = Http::with(
+            baseUrl: 'https://api.example.com',
+            transport: NetworkTransport::with(client: $client, factory: $this->factory)
+        );
+
+        /** @And a moment */
+        $since = Instant::fromString(value: '2026-01-02T03:04:05+00:00');
+
+        /** @When sending a request whose query carries it, and an enum without values */
+        $http->send(
+            request: Request::get(url: '/dragons', queryParameters: ['since' => $since, 'color' => Color::RED])
+        );
+
+        /** @Then both are in the query */
+        self::assertNotNull($client->captured);
+        self::assertSame('since=2026-01-02T03%3A04%3A05%2B00%3A00&color=RED', $client->captured->getUri()->getQuery());
     }
 
     #[DataProvider('urlsWithQueries')]
@@ -158,6 +202,42 @@ final class HttpTest extends TestCase
         $http->send(request: Request::get(url: 'javascript:alert(1)'));
     }
 
+    #[DataProvider('unusableBaseUrls')]
+    public function testWithWhenBaseUrlCannotBeUsedThenBaseUrlIsInvalid(string $baseUrl, string $expected): void
+    {
+        /** @Given a transport */
+        $transport = InMemoryTransport::with(responses: []);
+
+        /** @Then an exception naming the base URL without its secrets is raised */
+        $template = 'Base URL <%s> is invalid. Only an empty string and an http:// or https:// URL with a valid host '
+            . 'and port and no fragment are accepted.';
+        $this->expectException(BaseUrlIsInvalid::class);
+        $this->expectExceptionMessage(sprintf($template, $expected));
+
+        /** @When an Http is created with it */
+        Http::with(baseUrl: $baseUrl, transport: $transport);
+    }
+
+    #[DataProvider('requestsWithoutTheJsonType')]
+    public function testSendWhenHeaderIsRemovedThenNoDefaultBringsItBack(Request $request, array $expected): void
+    {
+        /** @Given a transport that keeps the requests it receives */
+        $transport = InMemoryTransport::with(responses: [Response::with(code: Code::OK)]);
+
+        /** @And an Http whose default headers have a Content-Type too */
+        $http = Http::with(
+            baseUrl: 'https://api.example.com',
+            transport: $transport,
+            defaultHeaders: Headers::fromArray(entries: ['content-type' => 'application/xml', 'X-Trace' => 'abc'])
+        );
+
+        /** @When the request is sent */
+        $http->send(request: $request);
+
+        /** @Then only the headers that were not removed are sent */
+        self::assertSame($expected, $transport->lastReceivedRequest()?->headers()->toArray());
+    }
+
     public function testWithWhenFtpSchemeGivenThenThrowsBaseUrlIsInvalid(): void
     {
         /** @Given a transport seeded with a response */
@@ -193,6 +273,22 @@ final class HttpTest extends TestCase
         self::assertSame('Bearer token', $client->captured->getHeaderLine('Authorization'));
     }
 
+    #[DataProvider('urlsUnderTheBaseUrl')]
+    public function testSendWhenPathStaysUnderTheBaseUrlThenIsSentAsGiven(string $url, string $expected): void
+    {
+        /** @Given a transport that keeps the requests it receives */
+        $transport = InMemoryTransport::with(responses: [Response::with(code: Code::OK)]);
+
+        /** @And an Http over a base URL of two segments */
+        $http = Http::with(baseUrl: 'https://api.example.com/tenants/42', transport: $transport);
+
+        /** @When a request whose URL has dots is sent */
+        $http->send(request: Request::get(url: $url));
+
+        /** @Then the URL is added to the base URL without any change */
+        self::assertSame($expected, $transport->lastReceivedRequest()?->url());
+    }
+
     public function testWithWhenControlCharGivenThenThrowsBaseUrlIsInvalid(): void
     {
         /** @Given a transport seeded with a response */
@@ -221,6 +317,21 @@ final class HttpTest extends TestCase
 
         /** @Then an Http instance is returned without throwing */
         self::assertInstanceOf(Http::class, $http);
+    }
+
+    public function testSendWhenBaseUrlEmptyAndPathGoesUpThenUsesPathDirectly(): void
+    {
+        /** @Given a transport that keeps the requests it receives */
+        $transport = InMemoryTransport::with(responses: [Response::with(code: Code::OK)]);
+
+        /** @And an Http without a base URL to leave */
+        $http = Http::with(baseUrl: '', transport: $transport);
+
+        /** @When a request whose path goes up is sent */
+        $http->send(request: Request::get(url: '../dragons'));
+
+        /** @Then the URL is the path as given */
+        self::assertSame('../dragons', $transport->lastReceivedRequest()?->url());
     }
 
     public function testSendWhenControlCharsInPathGivenThenThrowsMalformedPath(): void
@@ -300,6 +411,23 @@ final class HttpTest extends TestCase
         self::assertSame('https://api.example.com/dragons?page=1', (string)$client->captured?->getUri());
     }
 
+    #[DataProvider('urlsAboveTheBaseUrl')]
+    public function testSendWhenPathGoesAboveTheBaseUrlThenThrowsMalformedPath(string $url): void
+    {
+        /** @Given an Http over a base URL of two segments */
+        $http = Http::with(
+            baseUrl: 'https://api.example.com/tenants/42',
+            transport: InMemoryTransport::with(responses: [Response::with(code: Code::OK)])
+        );
+
+        /** @Then an exception naming the path is raised */
+        $this->expectException(MalformedPath::class);
+        $this->expectExceptionMessage(sprintf('Path "%s" is malformed', $url));
+
+        /** @When a request whose path goes above the base URL is sent */
+        $http->send(request: Request::get(url: $url));
+    }
+
     public function testSendWhenNoDefaultHeadersGivenThenJsonDefaultsStillApply(): void
     {
         /** @Given a capturing client */
@@ -372,6 +500,21 @@ final class HttpTest extends TestCase
             /** @Then the previous exception is preserved in the chain */
             self::assertSame($networkException, $exception->getPrevious());
         }
+    }
+
+    public function testSendWhenNoPathParametersGivenThenTheBracesAreSentAsGiven(): void
+    {
+        /** @Given a transport that keeps the requests it receives */
+        $transport = InMemoryTransport::with(responses: [Response::with(code: Code::OK)]);
+
+        /** @And an Http over it */
+        $http = Http::with(baseUrl: 'https://api.example.com', transport: $transport);
+
+        /** @When a request whose URL has braces is sent without path parameters */
+        $http->send(request: Request::get(url: '/users/{userId}'));
+
+        /** @Then the URL is not changed */
+        self::assertSame('https://api.example.com/users/{userId}', $transport->lastReceivedRequest()?->url());
     }
 
     public function testSendWhenPerRequestHeaderMatchesDefaultThenPerRequestWins(): void
@@ -484,6 +627,49 @@ final class HttpTest extends TestCase
         /** @Then the PSR-7 request URI is the path as-is */
         self::assertNotNull($client->captured);
         self::assertSame('/dragons', (string)$client->captured->getUri());
+    }
+
+    public function testSendWhenPathGoesAboveTheBaseUrlThenThePreviousTellsTheReason(): void
+    {
+        /** @Given an Http instance with a base URL */
+        $http = Http::with(
+            baseUrl: 'https://api.example.com/v1',
+            transport: InMemoryTransport::with(responses: [])
+        );
+
+        try {
+            /** @When a request whose path goes above the base URL is sent */
+            $http->send(request: Request::get(url: '/../admin?token=SECRET'));
+            self::fail('MalformedPath was expected.');
+        } catch (MalformedPath $exception) {
+            /** @Then the previous exception tells the reason without the query */
+            self::assertSame(
+                'Path "/../admin" must not go above the base URL.',
+                $exception->getPrevious()?->getMessage()
+            );
+        }
+    }
+
+    #[DataProvider('expandedPaths')]
+    public function testSendWhenPathParametersGivenThenWritesThemInTheirPlaceholders(
+        string $url,
+        array $pathParameters,
+        string $expected
+    ): void {
+        /** @Given a transport that keeps the requests it receives */
+        $transport = InMemoryTransport::with(responses: [Response::with(code: Code::OK)]);
+
+        /** @And an Http over it */
+        $http = Http::with(baseUrl: 'https://api.example.com/v1', transport: $transport);
+
+        /** @When a request with path parameters is sent */
+        $http->send(request: Request::get(url: $url)->withPathParameters(pathParameters: $pathParameters));
+
+        /** @Then each value is one encoded piece of the path */
+        self::assertSame($expected, $transport->lastReceivedRequest()?->url());
+
+        /** @And the request received is a resolved one */
+        self::assertNull($transport->lastReceivedRequest()->pathParameters());
     }
 
     public function testSendWhenSchemePathGivenThenMalformedPathExposesOffendingPath(): void
@@ -656,6 +842,49 @@ final class HttpTest extends TestCase
         self::assertSame(Code::OK, $response->code());
     }
 
+    public function testSendWhenTheTransportNamesItsParameterDifferentlyThenReceivesTheRequest(): void
+    {
+        /** @Given a transport whose parameter has a name of its own */
+        $transport = new class implements Transport {
+            public function send(Request $outbound): Response
+            {
+                return Response::withContent(code: Code::OK, content: $outbound->url());
+            }
+        };
+
+        /** @When a request is sent through it */
+        $response = Http::with(baseUrl: 'https://api.example.com', transport: $transport)
+            ->send(request: Request::get(url: '/dragons'));
+
+        /** @Then the transport receives the resolved request */
+        self::assertSame('https://api.example.com/dragons', $response->content());
+    }
+
+    #[DataProvider('refusedPathParameters')]
+    public function testSendWhenPathParametersDoNotFitThenThrowsMalformedPathWithoutTheirValues(
+        string $url,
+        string $reason,
+        array $pathParameters
+    ): void {
+        /** @Given an Http over a base URL */
+        $http = Http::with(
+            baseUrl: 'https://api.example.com/v1',
+            transport: InMemoryTransport::with(responses: [Response::with(code: Code::OK)])
+        );
+
+        try {
+            /** @When a request with those path parameters is sent */
+            $http->send(request: Request::get(url: $url)->withPathParameters(pathParameters: $pathParameters));
+            self::fail('MalformedPath was expected.');
+        } catch (MalformedPath $exception) {
+            /** @Then the exception exposes the URL with its placeholders */
+            self::assertSame($url, $exception->path());
+
+            /** @And the previous exception tells the reason */
+            self::assertSame($reason, $exception->getPrevious()?->getMessage());
+        }
+    }
+
     public function testSendWhenControlCharPathGivenThenChainsPathContainsControlCharsAsPrevious(): void
     {
         /** @Given an Http instance with a base URL */
@@ -678,7 +907,7 @@ final class HttpTest extends TestCase
             /** @Then the previous exception carries the offending path and a control-character reason */
             $previous = $exception->getPrevious();
             self::assertNotNull($previous);
-            self::assertStringContainsString("/dragons\x00/evil", $previous->getMessage());
+            self::assertStringContainsString('/dragons\x00/evil', $previous->getMessage());
             self::assertStringContainsString('control characters', $previous->getMessage());
         }
     }
@@ -795,38 +1024,82 @@ final class HttpTest extends TestCase
     public static function failureTexts(): array
     {
         return [
-            'no URL'                  => ['connection refused', 'connection refused'],
-            'a question'              => ['Is the host up? No.', 'Is the host up? No.'],
-            'several URLs'            => [
+            'no URL'                 => ['connection refused', 'connection refused'],
+            'a question'             => ['Is the host up? No.', 'Is the host up? No.'],
+            'several URLs'           => [
                 'from https://user:SECRET@a.test/v1?k=SECRET to https://b.test/v2?k=SECRET failed',
                 'from https://a.test/v1 to https://b.test/v2 failed'
             ],
-            'a URL without a scheme'  => ['refused //user:SECRET@a.test/v1', 'refused //a.test/v1'],
-            'a path with a query'     => ['refused /v1?api_key=SECRET&k=SECRET after 3 s', 'refused /v1 after 3 s'],
-            'a URL with backslashes'  => ['refused https:\\\\user:SECRET@a.test', 'refused https:\\\\a.test']
+            'a URL without a scheme' => ['refused //user:SECRET@a.test/v1', 'refused //a.test/v1'],
+            'a path with a query'    => ['refused /v1?api_key=SECRET&k=SECRET after 3 s', 'refused /v1 after 3 s'],
+            'a URL with backslashes' => ['refused https:\\\\user:SECRET@a.test', 'refused https:\\\\a.test']
+        ];
+    }
+
+    public static function expandedPaths(): array
+    {
+        return [
+            'no placeholder'           => ['/users', [], 'https://api.example.com/v1/users'],
+            'a text with a slash'      => [
+                '/users/{userId}/cards',
+                ['userId' => '../accounts/7'],
+                'https://api.example.com/v1/users/..%2Faccounts%2F7/cards'
+            ],
+            'every kind of value'      => [
+                '/{0}/{id}/{active}/{rate}/{code}',
+                ['7', 'id' => 42, 'active' => true, 'rate' => 1234567890123.45, 'code' => new Reference(code: 'a b')],
+                'https://api.example.com/v1/7/42/1/1234567890123.45/a%20b'
+            ],
+            'an enum with values'      => ['/{status}', ['status' => Status::PAID], 'https://api.example.com/v1/1'],
+            'a repeated placeholder'   => ['/{id}/{id}', ['id' => 'a?b'], 'https://api.example.com/v1/a%3Fb/a%3Fb'],
+            'encoded dots in a value'  => ['/{id}', ['id' => '%2e%2e'], 'https://api.example.com/v1/%252e%252e'],
+            'braces after the path'    => [
+                '/{id}?filter={id}#{id}',
+                ['id' => '7'],
+                'https://api.example.com/v1/7?filter={id}#{id}'
+            ],
+            'a placeholder in a value' => [
+                '/{first}/{second}',
+                ['first' => '{second}', 'second' => 'b'],
+                'https://api.example.com/v1/%7Bsecond%7D/b'
+            ]
+        ];
+    }
+
+    public static function usableBaseUrls(): array
+    {
+        return [
+            'a port zero'            => ['http://localhost:0', 'http://localhost:0/dragons'],
+            'an IPv6 address'        => ['http://[::1]:8080', 'http://[::1]:8080/dragons'],
+            'an underscore'          => ['http://my_service:8080/v1/', 'http://my_service:8080/v1/dragons'],
+            'a name not in ASCII'    => ['https://münchen.example', 'https://münchen.example/dragons'],
+            'a password with an at'  => ['https://user:p@ss@api.test', 'https://user:p@ss@api.test/dragons'],
+            'a query'                => ['https://api.test/?route=', 'https://api.test/?route=/dragons'],
+            'a path with a space'    => ['https://api.test/my api', 'https://api.test/my api/dragons'],
+            'a scheme in upper case' => ['HTTPS://api.test', 'HTTPS://api.test/dragons']
         ];
     }
 
     public static function urlsWithQueries(): array
     {
         return [
-            'nothing'               => [
+            'nothing'                => [
                 'url'      => '/dragons',
                 'expected' => 'https://api.example.com/dragons?page=2&q=fire%20breath'
             ],
-            'a query'               => [
+            'a query'                => [
                 'url'      => '/dragons?sort=name',
                 'expected' => 'https://api.example.com/dragons?sort=name&page=2&q=fire%20breath'
             ],
-            'a fragment'            => [
+            'a fragment'             => [
                 'url'      => '/dragons#top?x',
                 'expected' => 'https://api.example.com/dragons?page=2&q=fire%20breath#top?x'
             ],
-            'an empty query'        => [
+            'an empty query'         => [
                 'url'      => '/dragons?',
                 'expected' => 'https://api.example.com/dragons?page=2&q=fire%20breath'
             ],
-            'a query left open'     => [
+            'a query left open'      => [
                 'url'      => '/dragons?sort=name&',
                 'expected' => 'https://api.example.com/dragons?sort=name&page=2&q=fire%20breath'
             ],
@@ -834,6 +1107,21 @@ final class HttpTest extends TestCase
                 'url'      => '/dragons?sort=name#top',
                 'expected' => 'https://api.example.com/dragons?sort=name&page=2&q=fire%20breath#top'
             ]
+        ];
+    }
+
+    public static function unusableBaseUrls(): array
+    {
+        return [
+            'a fragment'          => ['https://api.test/v1#SECRET', 'https://api.test/v1'],
+            'an empty fragment'   => ['https://api.test/v1#', 'https://api.test/v1'],
+            'no host'             => ['https://', 'https://'],
+            'no host, a path'     => ['https:///v1', 'https:///v1'],
+            'no host, a query'    => ['https://?token=SECRET', 'https://'],
+            'no host, a port'     => ['https://:8080', 'https://:8080'],
+            'a port out of range' => ['https://user:SECRET@api.test:99999', 'https://api.test:99999'],
+            'a space in the host' => ['https://api test/v1', 'https://api test/v1'],
+            'a space at the end'  => ['https://api.test ', 'https://api.test ']
         ];
     }
 
@@ -845,6 +1133,119 @@ final class HttpTest extends TestCase
             'client failure'  => [new PsrClientException($message)],
             'network failure' => [new PsrNetworkException($message)],
             'request failure' => [new PsrRequestException($message)]
+        ];
+    }
+
+    public static function urlsAboveTheBaseUrl(): array
+    {
+        return [
+            'one parent'                      => ['..'],
+            'a parent first'                  => ['/../7/orders'],
+            'a parent without a slash'        => ['../7/orders'],
+            'one parent too many'             => ['/orders/../../7'],
+            'a parent after an empty segment' => ['/orders//../../7'],
+            'a parent after a dot'            => ['/./../7'],
+            'a parent encoded'                => ['/%2e%2E/7'],
+            'a parent half encoded'           => ['/orders/.%2e/%2E./7'],
+            'up and back under the base'      => ['/../42/orders']
+        ];
+    }
+
+    public static function urlsUnderTheBaseUrl(): array
+    {
+        $base = 'https://api.example.com/tenants/42';
+
+        return [
+            'a parent inside'          => ['/orders/../items', sprintf('%s/orders/../items', $base)],
+            'a parent up to the base'  => ['/orders/..', sprintf('%s/orders/..', $base)],
+            'an encoded parent inside' => ['/orders/%2e%2e/items', sprintf('%s/orders/%%2e%%2e/items', $base)],
+            'a parent in the query'    => ['/orders?next=../../x', sprintf('%s/orders?next=../../x', $base)],
+            'a parent in the fragment' => ['/orders#/../../x', sprintf('%s/orders#/../../x', $base)],
+            'an encoded slash'         => ['/..%2F..%2Fx', sprintf('%s/..%%2F..%%2Fx', $base)],
+            'three dots'               => ['/...', sprintf('%s/...', $base)],
+            'dots inside a segment'    => ['/a..b', sprintf('%s/a..b', $base)]
+        ];
+    }
+
+    public static function refusedPathParameters(): array
+    {
+        return [
+            'one dot'                  => [
+                '/users/{userId}?token=SECRET',
+                'Path "/users/{userId}" needs a text other than "." and ".." for its parameter "userId".',
+                ['userId' => '.']
+            ],
+            'two dots'                 => [
+                '/users/{userId}',
+                'Path "/users/{userId}" needs a text other than "." and ".." for its parameter "userId".',
+                ['userId' => '..']
+            ],
+            'a list'                   => [
+                '/users/{0}',
+                'Path "/users/{0}" needs a text other than "." and ".." for its parameter "0".',
+                [['SECRET']]
+            ],
+            'an empty value'           => [
+                '/users/{userId}',
+                'Path "/users/{userId}" needs a text other than "." and ".." for its parameter "userId".',
+                ['userId' => '']
+            ],
+            'an enum without values'   => [
+                '/users/{userId}',
+                'Path "/users/{userId}" needs a text other than "." and ".." for its parameter "userId".',
+                ['userId' => Color::RED]
+            ],
+            'a URL with a scheme'      => [
+                'https://api.example.com/{userId}',
+                'Path "https://api.example.com/{userId}" must not contain a scheme or be protocol-relative.',
+                ['userId' => 'SECRET']
+            ],
+            'a control character'      => [
+                "/users/{userId}/\t",
+                'Path "/users/{userId}/\x09" must not contain control characters.',
+                ['userId' => 'SECRET']
+            ],
+            'a URL above the base URL' => [
+                '/../{userId}',
+                'Path "/../{userId}" must not go above the base URL.',
+                ['userId' => 'SECRET']
+            ],
+            'an unknown name'          => [
+                '/users/{userId}',
+                'Path "/users/{userId}" and its parameters do not have the same names: userId, user\x0AId.',
+                ["user\nId" => 'SECRET']
+            ],
+            'a placeholder of a query' => [
+                '/users?id={userId}',
+                'Path "/users" and its parameters do not have the same names: userId.',
+                ['userId' => 'SECRET']
+            ]
+        ];
+    }
+
+    public static function requestsWithoutTheJsonType(): array
+    {
+        $charge = Request::post(url: '/charges')->withoutHeader(name: 'CONTENT-TYPE');
+        $form = 'application/x-www-form-urlencoded';
+
+        return [
+            'removed'                          => [$charge, ['X-Trace' => 'abc', 'Accept' => 'application/json']],
+            'removed with another'             => [
+                $charge->withoutHeader(name: 'accept'),
+                ['X-Trace' => 'abc']
+            ],
+            'removed, and the request changed' => [
+                $charge->withUrl(url: '/refunds')->withQueryParameters(queryParameters: ['page' => 1]),
+                ['X-Trace' => 'abc', 'Accept' => 'application/json']
+            ],
+            'removed, then set'                => [
+                $charge->withHeader(name: 'Content-Type', value: 'text/csv'),
+                ['Content-Type' => 'text/csv', 'X-Trace' => 'abc', 'Accept' => 'application/json']
+            ],
+            'removed, then given a form'       => [
+                $charge->withFormBody(fields: ['amount' => 1]),
+                ['Content-Type' => $form, 'X-Trace' => 'abc', 'Accept' => 'application/json']
+            ]
         ];
     }
 }

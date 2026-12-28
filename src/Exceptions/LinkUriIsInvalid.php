@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TinyBlocks\Http\Exceptions;
 
 use InvalidArgumentException;
+use SensitiveParameter;
 use TinyBlocks\Http\Internal\RedactedUrl;
 
 /**
@@ -18,7 +19,7 @@ final class LinkUriIsInvalid extends InvalidArgumentException implements HttpExc
     private const string REASON_TEMPLATE = 'Link URI <%s> is invalid. A link URI must be non-empty and free of CR, '
         . 'LF, and angle brackets that would break the RFC 8288 link target.';
 
-    private function __construct(string $uri)
+    private function __construct(#[SensitiveParameter] string $uri)
     {
         $template = LinkUriIsInvalid::REASON_TEMPLATE;
 
@@ -31,7 +32,7 @@ final class LinkUriIsInvalid extends InvalidArgumentException implements HttpExc
      * @param string $uri The offending link URI.
      * @return LinkUriIsInvalid The composed exception describing the invalid link URI.
      */
-    public static function for(string $uri): LinkUriIsInvalid
+    public static function for(#[SensitiveParameter] string $uri): LinkUriIsInvalid
     {
         return new LinkUriIsInvalid(uri: $uri);
     }

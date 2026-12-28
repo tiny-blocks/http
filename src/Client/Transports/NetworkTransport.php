@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Client\Transports;
 
+use InvalidArgumentException;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\Client\Response;
 use TinyBlocks\Http\Client\Transport;
+use TinyBlocks\Http\Exceptions\HttpNetworkFailed;
+use TinyBlocks\Http\Exceptions\HttpRequestInvalid;
+use TinyBlocks\Http\Exceptions\ResponseBodyIsIncomplete;
 use TinyBlocks\Http\Internal\Client\ClientDispatch;
+use TinyBlocks\Http\Internal\Client\ResponseReading;
 
 /**
  * PSR-18-backed {@see Transport} that dispatches each request through a real HTTP client.
@@ -20,14 +25,18 @@ use TinyBlocks\Http\Internal\Client\ClientDispatch;
  * exceptions. A library exception raised by a client decorator, such as one following redirects, passes through
  * as is. Responses are buffered by default. A transport created through <code>streaming()</code> leaves every
  * body unread.
+ *
+ * <p>A connection lost while a buffered body is read raises HttpNetworkFailed. A retrying client does not send that
+ * request again, because it had already returned the response. A URL that the PSR-17 factory refuses raises
+ * HttpRequestInvalid.</p>
  */
 final readonly class NetworkTransport implements Transport
 {
     private function __construct(
         private RequestFactoryInterface&StreamFactoryInterface $factory,
+        private ResponseReading $reading,
         private ClientDispatch $dispatch,
-        private ?int $maxBytes,
-        private bool $isStreaming
+        private ?int $maxBytes
     ) {
     }
 
@@ -51,9 +60,9 @@ final readonly class NetworkTransport implements Transport
     ): NetworkTransport {
         return new NetworkTransport(
             factory: $factory,
+            reading: ResponseReading::BUFFERED,
             dispatch: ClientDispatch::through(client: $client),
-            maxBytes: $maxBytes,
-            isStreaming: false
+            maxBytes: $maxBytes
         );
     }
 
@@ -79,15 +88,25 @@ final readonly class NetworkTransport implements Transport
     ): NetworkTransport {
         return new NetworkTransport(
             factory: $factory,
+            reading: ResponseReading::STREAMED,
             dispatch: ClientDispatch::through(client: $client),
-            maxBytes: $maxBytes,
-            isStreaming: true
+            maxBytes: $maxBytes
         );
     }
 
     public function send(Request $request): Response
     {
-        $psrRequest = $this->factory->createRequest($request->method()->value, $request->url());
+        try {
+            $psrRequest = $this->factory->createRequest($request->method()->value, $request->url());
+        } catch (InvalidArgumentException $exception) {
+            throw HttpRequestInvalid::from(
+                url: $request->url(),
+                method: $request->method(),
+                reason: $exception->getMessage(),
+                previous: $exception
+            );
+        }
+
         $psrRequest = $request->headers()->applyTo(message: $psrRequest);
 
         $body = $request->encodedBody();
@@ -98,8 +117,15 @@ final readonly class NetworkTransport implements Transport
 
         $psrResponse = $this->dispatch->send(request: $request, psrRequest: $psrRequest);
 
-        return $this->isStreaming
-            ? Response::streamed(response: $psrResponse, maxBytes: $this->maxBytes)
-            : Response::from(response: $psrResponse, maxBytes: $this->maxBytes);
+        try {
+            return $this->reading->read(maxBytes: $this->maxBytes, response: $psrResponse);
+        } catch (ResponseBodyIsIncomplete $exception) {
+            throw HttpNetworkFailed::from(
+                url: $request->url(),
+                method: $request->method(),
+                reason: $exception->getMessage(),
+                previous: $exception
+            );
+        }
     }
 }

@@ -27,12 +27,17 @@ final readonly class InMemoryTransport implements Transport
     /**
      * Creates an InMemoryTransport seeded with a FIFO queue of responses.
      *
-     * @param array<int, Response> $responses The pre-built responses served in order on each send.
+     * @param array<int, Response> $responses The pre-built responses served in order on each send, whatever its
+     *                                   keys are.
      * @return InMemoryTransport A transport that returns each seeded response in sequence.
      */
     public static function with(array $responses): InMemoryTransport
     {
-        return new InMemoryTransport(cursor: new Cursor(), recorder: new RequestRecorder(), responses: $responses);
+        return new InMemoryTransport(
+            cursor: new Cursor(),
+            recorder: new RequestRecorder(),
+            responses: array_values($responses)
+        );
     }
 
     public function send(Request $request): Response

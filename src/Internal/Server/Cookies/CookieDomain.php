@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Server\Cookies;
 
-use TinyBlocks\Http\Internal\Server\Exceptions\CookieDomainIsInvalid;
+use TinyBlocks\Http\Exceptions\CookieDomainIsInvalid;
+use TinyBlocks\Http\Internal\ControlCharacters;
 
 final readonly class CookieDomain
 {
@@ -16,12 +17,12 @@ final readonly class CookieDomain
 
     public static function from(string $value): CookieDomain
     {
-        if (preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
-            throw new CookieDomainIsInvalid(domain: $value);
+        if (ControlCharacters::in(text: $value)->arePresent()) {
+            throw CookieDomainIsInvalid::for(domain: $value);
         }
 
         if (strpbrk($value, CookieDomain::FORBIDDEN_CHARACTERS) !== false) {
-            throw new CookieDomainIsInvalid(domain: $value);
+            throw CookieDomainIsInvalid::for(domain: $value);
         }
 
         return new CookieDomain(value: $value);

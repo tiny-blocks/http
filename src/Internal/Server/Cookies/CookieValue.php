@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Server\Cookies;
 
-use TinyBlocks\Http\Internal\Server\Exceptions\CookieValueIsInvalid;
+use SensitiveParameter;
+use TinyBlocks\Http\Exceptions\CookieValueIsInvalid;
+use TinyBlocks\Http\Internal\ControlCharacters;
 
 final readonly class CookieValue
 {
@@ -14,14 +16,14 @@ final readonly class CookieValue
     {
     }
 
-    public static function from(string $value): CookieValue
+    public static function from(#[SensitiveParameter] string $value): CookieValue
     {
-        if (preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
-            throw new CookieValueIsInvalid();
+        if (ControlCharacters::in(text: $value)->arePresent()) {
+            throw CookieValueIsInvalid::create();
         }
 
         if (strpbrk($value, CookieValue::FORBIDDEN_CHARACTERS) !== false) {
-            throw new CookieValueIsInvalid();
+            throw CookieValueIsInvalid::create();
         }
 
         return new CookieValue(value: $value);

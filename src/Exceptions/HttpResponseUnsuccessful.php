@@ -25,7 +25,7 @@ final class HttpResponseUnsuccessful extends RuntimeException implements HttpExc
     {
         $template = HttpResponseUnsuccessful::REASON_TEMPLATE;
 
-        parent::__construct(message: sprintf($template, StatusCode::describe(status: $statusCode)));
+        parent::__construct(message: sprintf($template, StatusCode::from(value: $statusCode)->describe()));
     }
 
     /**
@@ -66,11 +66,12 @@ final class HttpResponseUnsuccessful extends RuntimeException implements HttpExc
      * Returns the non-success status code carried by the response.
      *
      * @return Code The status code that triggered the failure.
-     * @throws StatusCodeIsUnnamed If the status has no named Code case. Read it through statusCode().
+     * @throws StatusCodeIsUnnamed If the status has no named Code case. Decide with recognizedCode(),
+     *                             which never raises, and log statusCode().
      */
     public function code(): Code
     {
-        return StatusCode::codeOf(status: $this->statusCode);
+        return StatusCode::from(value: $this->statusCode)->code();
     }
 
     /**
@@ -81,5 +82,21 @@ final class HttpResponseUnsuccessful extends RuntimeException implements HttpExc
     public function statusCode(): int
     {
         return $this->statusCode;
+    }
+
+    /**
+     * Returns the status as the Code to decide with, which every status has.
+     *
+     * <p>A status without a named Code case gives the code of its class, as RFC 9110 asks of a client: a 460 gives
+     * <code>BAD_REQUEST</code> and a 522 gives <code>INTERNAL_SERVER_ERROR</code>. A status outside 100 to 599 gives
+     * <code>INTERNAL_SERVER_ERROR</code>. The value of the code is then not the status received, which
+     * <code>statusCode()</code> returns.</p>
+     *
+     * @return Code The named code of the status, or the one of its class.
+     * @see https://www.rfc-editor.org/rfc/rfc9110#section-15
+     */
+    public function recognizedCode(): Code
+    {
+        return StatusCode::from(value: $this->statusCode)->recognizedCode();
     }
 }

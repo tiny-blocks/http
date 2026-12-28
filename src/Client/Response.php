@@ -9,6 +9,7 @@ use Psr\Http\Message\StreamInterface;
 use TinyBlocks\Http\Body;
 use TinyBlocks\Http\Code;
 use TinyBlocks\Http\Exceptions\HttpResponseUnsuccessful;
+use TinyBlocks\Http\Exceptions\ResponseBodyIsIncomplete;
 use TinyBlocks\Http\Exceptions\ResponseBodyIsNotEncodable;
 use TinyBlocks\Http\Exceptions\ResponseBodyIsNotJson;
 use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
@@ -54,6 +55,8 @@ final readonly class Response
      * @param int|null $maxBytes The byte ceiling applied to the response body, or null for the 16 MiB default.
      * @return Response A wrapped Response carrying the PSR-7 message.
      * @throws ResponseBodyTooLarge If the response body exceeds the byte ceiling.
+     * @throws ResponseStreamIsClosed If the stream of the response is closed or detached.
+     * @throws ResponseBodyIsIncomplete If the connection fails while the body is read.
      */
     public static function from(ResponseInterface $response, ?int $maxBytes = null): Response
     {
@@ -82,7 +85,7 @@ final readonly class Response
             psr: null,
             status: $code->value,
             content: DecodedContent::from(body: $body),
-            headers: ($headers ?? Headers::fromArray(entries: []))
+            headers: ($headers ?? Headers::empty())
         );
     }
 
@@ -127,7 +130,7 @@ final readonly class Response
             psr: null,
             status: $code->value,
             content: BufferedContent::fromContent(content: $content),
-            headers: ($headers ?? Headers::fromArray(entries: []))
+            headers: ($headers ?? Headers::empty())
         );
     }
 
@@ -162,6 +165,7 @@ final readonly class Response
      * @throws ResponseBodyTooLarge If the response is streamed and its body exceeds the byte ceiling.
      * @throws ResponseStreamIsClosed If the response is streamed and its stream was closed before the body
      *                                was read whole, by close() or by a first read that failed.
+     * @throws ResponseBodyIsIncomplete If the response is streamed and the connection fails while its body is read.
      */
     public function body(): Body
     {
@@ -172,11 +176,12 @@ final readonly class Response
      * Returns the status code.
      *
      * @return Code The status code carried by the response.
-     * @throws StatusCodeIsUnnamed If the status has no named Code case. Read it through statusCode().
+     * @throws StatusCodeIsUnnamed If the status has no named Code case. Decide with recognizedCode(),
+     *                             which never raises, and log statusCode().
      */
     public function code(): Code
     {
-        return StatusCode::codeOf(status: $this->status);
+        return StatusCode::from(value: $this->status)->code();
     }
 
     /**
@@ -204,6 +209,8 @@ final readonly class Response
      *                              body exceeds the byte ceiling.
      * @throws ResponseStreamIsClosed If the status is not in the 2xx range, the response is streamed, and its
      *                                stream was closed before its body was read whole.
+     * @throws ResponseBodyIsIncomplete If the status is not in the 2xx range, the response is streamed, and the
+     *                                  connection fails while its body is read.
      */
     public function orFail(): Response
     {
@@ -220,6 +227,9 @@ final readonly class Response
      * <p>On a streamed response, this is the live PSR-7 stream: read it piece by piece and close the
      * response when done. A detached resource is no longer closed by close() and is the caller's to
      * close. On a buffered or synthesized response, this is a fresh stream over the content.</p>
+     *
+     * <p>A failure while the live stream is read is the one that PSR-7 stream raises, a <code>RuntimeException</code>
+     * that is not an <code>HttpException</code>.</p>
      *
      * @return StreamInterface The stream the body is read from.
      * @throws ResponseStreamIsConsumed If the response is streamed and body() or content() already read it whole.
@@ -242,6 +252,7 @@ final readonly class Response
      * @throws ResponseBodyTooLarge If the response is streamed and its body exceeds the byte ceiling.
      * @throws ResponseStreamIsClosed If the response is streamed and its stream was closed before the body
      *                                was read whole, by close() or by a first read that failed.
+     * @throws ResponseBodyIsIncomplete If the response is streamed and the connection fails while its body is read.
      * @throws ResponseBodyIsNotEncodable If the response was synthesized from a body that cannot be encoded as JSON.
      */
     public function content(): string
@@ -290,6 +301,7 @@ final readonly class Response
      * @throws ResponseBodyIsNotJson If the body is neither empty nor a JSON object or array.
      * @throws ResponseStreamIsClosed If the response is streamed and its stream was closed before the body
      *                                was read whole, by close() or by a first read that failed.
+     * @throws ResponseBodyIsIncomplete If the response is streamed and the connection fails while its body is read.
      */
     public function bodyOrFail(): Body
     {
@@ -304,5 +316,21 @@ final readonly class Response
     public function statusCode(): int
     {
         return $this->status;
+    }
+
+    /**
+     * Returns the status as the Code to decide with, which every status has.
+     *
+     * <p>A status without a named Code case gives the code of its class, as RFC 9110 asks of a client: a 460 gives
+     * <code>BAD_REQUEST</code> and a 522 gives <code>INTERNAL_SERVER_ERROR</code>. A status outside 100 to 599 gives
+     * <code>INTERNAL_SERVER_ERROR</code>. The value of the code is then not the status received, which
+     * <code>statusCode()</code> returns.</p>
+     *
+     * @return Code The named code of the status, or the one of its class.
+     * @see https://www.rfc-editor.org/rfc/rfc9110#section-15
+     */
+    public function recognizedCode(): Code
+    {
+        return StatusCode::from(value: $this->status)->recognizedCode();
     }
 }

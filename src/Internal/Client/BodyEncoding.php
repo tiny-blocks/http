@@ -6,6 +6,9 @@ namespace TinyBlocks\Http\Internal\Client;
 
 use JsonException;
 use TinyBlocks\Http\Exceptions\RequestBodyIsNotEncodable;
+use TinyBlocks\Http\Internal\Encoding\JsonDocument;
+use TinyBlocks\Http\Internal\Encoding\ObjectForm;
+use TinyBlocks\Http\Internal\Encoding\Resolution;
 
 enum BodyEncoding: string
 {
@@ -13,14 +16,24 @@ enum BodyEncoding: string
 
     case FORM = 'form';
     case JSON = 'json';
+    case OBJECT = 'object';
 
     public function encode(array $body): string
     {
+        if ($this === self::FORM) {
+            return http_build_query(
+                Resolution::through(objectForm: ObjectForm::FIELD)->resolve(value: $body),
+                '',
+                '&'
+            );
+        }
+
         try {
-            return match ($this) {
-                self::FORM => http_build_query($body, '', '&'),
-                self::JSON => json_encode($body, self::JSON_FLAGS)
-            };
+            return JsonDocument::from(
+                flags: self::JSON_FLAGS,
+                value: $this === self::OBJECT ? (object)$body : $body,
+                objectForm: ObjectForm::REQUEST
+            )->toString();
         } catch (JsonException $exception) {
             throw RequestBodyIsNotEncodable::from(exception: $exception);
         }

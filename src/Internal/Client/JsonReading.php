@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TinyBlocks\Http\Internal\Client;
 
 use TinyBlocks\Http\Body;
+use TinyBlocks\Http\Exceptions\ResponseBodyIsNotJson;
 use TinyBlocks\Http\Internal\JsonPayload;
 
 final readonly class JsonReading
@@ -27,7 +28,9 @@ final readonly class JsonReading
 
     public function bodyOrFail(): Body
     {
-        $this->payload->ensureDecoded();
+        if (!$this->payload->isDecoded()) {
+            throw ResponseBodyIsNotJson::from(exception: $this->payload->failure());
+        }
 
         return $this->body;
     }

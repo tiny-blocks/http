@@ -8,16 +8,22 @@ use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\StreamInterface;
+use RuntimeException;
+use Test\TinyBlocks\Http\Models\Fee;
+use Test\TinyBlocks\Http\Unit\BrokenStream;
 use Test\TinyBlocks\Http\Unit\ChunkedStream;
 use TinyBlocks\Http\Client\Response;
 use TinyBlocks\Http\Code;
+use TinyBlocks\Http\Exceptions\HttpNetworkFailed;
 use TinyBlocks\Http\Exceptions\HttpResponseUnsuccessful;
+use TinyBlocks\Http\Exceptions\ResponseBodyIsIncomplete;
 use TinyBlocks\Http\Exceptions\ResponseBodyIsNotEncodable;
 use TinyBlocks\Http\Exceptions\ResponseBodyIsNotJson;
 use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
 use TinyBlocks\Http\Exceptions\ResponseStreamIsClosed;
 use TinyBlocks\Http\Exceptions\ResponseStreamIsConsumed;
 use TinyBlocks\Http\Headers;
+use TinyBlocks\Http\Method;
 
 final class ResponseContentTest extends TestCase
 {
@@ -344,6 +350,24 @@ final class ResponseContentTest extends TestCase
         self::assertSame(self::CSV, (string)$stream);
     }
 
+    public function testCloseWhenStreamedAndCalledTwiceThenClosesTheStreamOnce(): void
+    {
+        /** @Given a stream */
+        $stream = new BrokenStream(failure: new RuntimeException('connection reset'), payload: 'id');
+
+        /** @And a streamed response on that stream */
+        $response = Response::streamed(response: $this->factory->createResponse()->withBody($stream));
+
+        /** @And the response already closed */
+        $response->close();
+
+        /** @When closing it again */
+        $response->close();
+
+        /** @Then the stream was closed once */
+        self::assertSame(1, $stream->closings());
+    }
+
     public function testContentWhenStreamedWithoutCeilingThenAppliesTheDefault(): void
     {
         /** @Given a streamed response on a body one byte above 16 MiB */
@@ -453,6 +477,35 @@ final class ResponseContentTest extends TestCase
         self::assertSame(['name' => 'Hydra'], $body->toArray());
     }
 
+    public function testContentWhenSynthesizedBodyCarriesAValueThenItKeepsItsState(): void
+    {
+        /** @Given a synthesized response whose body carries a value with private state */
+        $response = Response::with(code: Code::OK, body: ['fee' => new Fee(cents: 5)]);
+
+        /** @When reading the raw content */
+        $content = $response->content();
+
+        /** @Then the value is written with its state */
+        self::assertSame('{"fee":{"cents":5}}', $content);
+    }
+
+    public function testContentWhenTheStreamRaisesAnHttpExceptionThenItIsNotReplaced(): void
+    {
+        /** @Given a failure that is already an exception of the library */
+        $failure = HttpNetworkFailed::from(url: 'https://a.b', method: Method::GET, reason: 'connection reset');
+
+        /** @And a streamed response whose stream raises it */
+        $response = Response::streamed(
+            response: $this->factory->createResponse()->withBody(new BrokenStream(failure: $failure, payload: 'id'))
+        );
+
+        /** @Then that failure is raised */
+        $this->expectExceptionObject($failure);
+
+        /** @When reading the raw content */
+        $response->content();
+    }
+
     #[DataProvider('contentsThatAreNotJson')]
     public function testBodyOrFailWhenContentIsNotJsonThenThrowsResponseBodyIsNotJson(string $content): void
     {
@@ -468,6 +521,49 @@ final class ResponseContentTest extends TestCase
 
         /** @When the strict body is read */
         $response->bodyOrFail();
+    }
+
+    public function testContentWhenTheConnectionFailsThenThrowsResponseBodyIsIncomplete(): void
+    {
+        /** @Given a failure of the connection naming a URL with a secret */
+        $failure = new RuntimeException('Reset by https://files.example.com/records.csv?token=SECRET');
+
+        /** @And a streamed response whose connection fails after its first bytes */
+        $response = Response::streamed(
+            response: $this->factory->createResponse()->withBody(new BrokenStream(failure: $failure, payload: 'id'))
+        );
+
+        try {
+            /** @When reading the raw content */
+            $response->content();
+            self::fail('ResponseBodyIsIncomplete was expected.');
+        } catch (ResponseBodyIsIncomplete $exception) {
+            /** @Then the message tells the reason without the secret */
+            self::assertSame(
+                'Response body could not be read to its end: Reset by https://files.example.com/records.csv',
+                $exception->getMessage()
+            );
+
+            /** @And the original failure is preserved */
+            self::assertSame($failure, $exception->getPrevious());
+        }
+    }
+
+    public function testContentWhenTheStreamWasDetachedThenThrowsResponseStreamIsClosed(): void
+    {
+        /** @Given a streamed response */
+        $response = Response::streamed(
+            response: $this->factory->createResponse()->withBody($this->factory->createStream(self::CSV))
+        );
+
+        /** @And its stream detached by hand */
+        $response->stream()->detach();
+
+        /** @Then an exception telling the stream is closed is raised */
+        $this->expectException(ResponseStreamIsClosed::class);
+
+        /** @When reading the raw content */
+        $response->content();
     }
 
     public function testStreamWhenStreamedContentWasReadThenThrowsResponseStreamIsConsumed(): void
@@ -538,6 +634,28 @@ final class ResponseContentTest extends TestCase
         $this->expectExceptionMessage('The response stream is closed and its body was not read whole.');
 
         /** @When reading the content */
+        $response->content();
+    }
+
+    public function testContentWhenTheConnectionFailedBeforeThenThrowsResponseStreamIsClosed(): void
+    {
+        /** @Given a stream whose connection fails after its first bytes */
+        $stream = new BrokenStream(failure: new RuntimeException('connection reset'), payload: 'id');
+
+        /** @And a streamed response on that stream */
+        $response = Response::streamed(response: $this->factory->createResponse()->withBody($stream));
+
+        /** @And its first read failed */
+        try {
+            $response->content();
+        } catch (ResponseBodyIsIncomplete) {
+            self::assertSame(1, $stream->closings());
+        }
+
+        /** @Then an exception telling the stream is closed is raised */
+        $this->expectException(ResponseStreamIsClosed::class);
+
+        /** @When reading the content again */
         $response->content();
     }
 

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Client;
 
+use SensitiveParameter;
 use TinyBlocks\Http\Exceptions\UserAgentValueIsInvalid;
+use TinyBlocks\Http\Internal\ControlCharacters;
 
 final readonly class UserAgentVersion
 {
@@ -12,13 +14,13 @@ final readonly class UserAgentVersion
     {
     }
 
-    public static function from(?string $value): UserAgentVersion
+    public static function from(#[SensitiveParameter] ?string $value): UserAgentVersion
     {
         if (is_null($value) || $value === '') {
             return new UserAgentVersion(value: null);
         }
 
-        if (preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
+        if (ControlCharacters::in(text: $value)->arePresent()) {
             throw UserAgentValueIsInvalid::for(value: $value);
         }
 

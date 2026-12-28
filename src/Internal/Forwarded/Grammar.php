@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Forwarded;
 
+use SensitiveParameter;
 use TinyBlocks\Http\Exceptions\ForwardedIsInvalid;
 
 final readonly class Grammar
@@ -14,7 +15,7 @@ final readonly class Grammar
     {
     }
 
-    public function tokensOf(string $value): array
+    public function tokensOf(#[SensitiveParameter] string $value): array
     {
         preg_match_all($this->tokenPattern, $value, $tokens, Grammar::FLAGS);
 
@@ -27,7 +28,7 @@ final readonly class Grammar
         return $covered === strlen($value) ? $tokens : throw ForwardedIsInvalid::syntax();
     }
 
-    public function tokensOfEach(array $values): array
+    public function tokensOfEach(#[SensitiveParameter] array $values): array
     {
         $tokens = [];
 

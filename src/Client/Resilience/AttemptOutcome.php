@@ -12,6 +12,8 @@ use TinyBlocks\Http\Code;
  */
 enum AttemptOutcome: string
 {
+    private const string URL_PATTERN = '~(?<!\S)\S*//\S+~';
+
     case TIMEOUT = 'timeout';
     case CLIENT_ERROR = '4xx';
     case SERVER_ERROR = '5xx';
@@ -20,7 +22,7 @@ enum AttemptOutcome: string
     /**
      * Creates an AttemptOutcome from a transport failure.
      *
-     * <p>A failure whose message mentions a timeout classifies as {@see AttemptOutcome::TIMEOUT}.
+     * <p>A failure whose message mentions a timeout, outside a URL, classifies as {@see AttemptOutcome::TIMEOUT}.
      * Every other transport failure classifies as {@see AttemptOutcome::CONNECTION_RESET}.</p>
      *
      * @param Throwable $throwable The transport failure to classify.
@@ -28,7 +30,7 @@ enum AttemptOutcome: string
      */
     public static function fromThrowable(Throwable $throwable): AttemptOutcome
     {
-        $message = strtolower($throwable->getMessage());
+        $message = strtolower((string)preg_replace(self::URL_PATTERN, '', $throwable->getMessage()));
         $isTimeout = str_contains($message, 'timed out') || str_contains($message, 'timeout');
 
         return $isTimeout ? AttemptOutcome::TIMEOUT : AttemptOutcome::CONNECTION_RESET;

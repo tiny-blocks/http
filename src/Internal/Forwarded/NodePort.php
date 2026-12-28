@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Forwarded;
 
+use SensitiveParameter;
 use TinyBlocks\Http\Exceptions\ForwardedIsInvalid;
 
 final readonly class NodePort
@@ -12,7 +13,7 @@ final readonly class NodePort
     {
     }
 
-    public static function from(string $suffix): NodePort
+    public static function from(#[SensitiveParameter] string $suffix): NodePort
     {
         $number = substr($suffix, 1);
 

@@ -8,6 +8,8 @@ use TinyBlocks\Time\WallClock;
 
 final readonly class RetryAfterHeader
 {
+    private const string SECONDS_PATTERN = '/\A\d+\z/';
+
     private function __construct(private string $value)
     {
     }
@@ -19,7 +21,7 @@ final readonly class RetryAfterHeader
 
     public function secondsFrom(WallClock $clock): ?int
     {
-        if (ctype_digit($this->value)) {
+        if (preg_match(RetryAfterHeader::SECONDS_PATTERN, $this->value) === 1) {
             return (int)$this->value;
         }
 

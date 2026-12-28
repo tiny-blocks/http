@@ -15,12 +15,12 @@ enum ProtocolVersion: string
 
     public static function fromVersion(string $version): ProtocolVersion
     {
-        $canonical = match ($version) {
-            '2.0'   => self::HTTP_2->value,
-            '3.0'   => self::HTTP_3->value,
-            default => $version
+        return match (true) {
+            $version === self::HTTP_1_0->value            => self::HTTP_1_0,
+            preg_match('/^1\.\d$/D', $version) === 1      => self::HTTP_1_1,
+            preg_match('/^2(?:\.\d)?$/D', $version) === 1 => self::HTTP_2,
+            preg_match('/^3(?:\.\d)?$/D', $version) === 1 => self::HTTP_3,
+            default                                       => throw ProtocolVersionIsUnsupported::for(version: $version)
         };
-
-        return (ProtocolVersion::tryFrom($canonical) ?? throw ProtocolVersionIsUnsupported::for(version: $version));
     }
 }

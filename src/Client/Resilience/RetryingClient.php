@@ -86,7 +86,7 @@ final readonly class RetryingClient implements ClientInterface
     /**
      * Returns a copy of the RetryingClient that retries only the requests that are safe to repeat.
      *
-     * <p>They are the ones whose method is idempotent (GET, HEAD, PUT, DELETE, OPTIONS and TRACE) and the ones
+     * <p>They are the ones whose method is idempotent (GET, HEAD, PUT, QUERY, DELETE, OPTIONS and TRACE) and the ones
      * carrying an <code>Idempotency-Key</code> header. Any other request is sent once.</p>
      *
      * @return RetryingClient A new instance sending every other request a single time.

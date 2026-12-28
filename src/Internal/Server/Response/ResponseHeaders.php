@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Server\Response;
 
+use SensitiveParameter;
 use TinyBlocks\Http\Charset;
 use TinyBlocks\Http\ContentType;
 use TinyBlocks\Http\Headerable;
+use TinyBlocks\Http\Internal\HeaderField;
 
 final readonly class ResponseHeaders
 {
@@ -16,50 +18,31 @@ final readonly class ResponseHeaders
     {
     }
 
-    public static function fromWithDefaultContentType(Headerable ...$headers): ResponseHeaders
+    public static function from(Headerable ...$headers): ResponseHeaders
     {
-        $provided = ResponseHeaders::fromWithoutDefaultContentType(...$headers);
-
-        if ($provided->hasHeader(name: ResponseHeaders::CONTENT_TYPE)) {
-            return $provided;
-        }
-
-        $contentType = ContentType::applicationJson(charset: Charset::UTF_8)->toString();
-
-        return $provided->withAdded(name: ResponseHeaders::CONTENT_TYPE, value: $contentType);
-    }
-
-    /**
-     * Merges the supplied headers exactly as given, with no media type of the library's own. A response built
-     * without a body has no payload to describe, and announcing one over zero bytes misleads a strict client
-     * into parsing a body that was never sent.
-     */
-    public static function fromWithoutDefaultContentType(Headerable ...$headers): ResponseHeaders
-    {
-        $merged = new ResponseHeaders(fields: []);
+        $fields = [];
 
         foreach ($headers as $header) {
             foreach ($header->toArray() as $name => $value) {
-                $merged = $merged->withAdded(name: (string)$name, value: $value);
+                $field = HeaderField::from(name: (string)$name, value: $value)->forResponse();
+                $key = $field->key;
+                $fields[$key] = $field->joining(existing: ($fields[$key] ?? null));
             }
         }
 
-        return $merged;
+        return new ResponseHeaders(fields: $fields);
     }
 
     public function toArray(): array
     {
-        return array_combine(
-            array_map(static fn(ResponseField $field): string => $field->name(), $this->fields),
-            array_map(static fn(ResponseField $field): array => $field->values(), $this->fields)
-        );
+        return array_filter(array_column($this->fields, 'lines', 'name'));
     }
 
     public function getByName(string $name): array
     {
         $field = ($this->fields[strtolower($name)] ?? null);
 
-        return $field instanceof ResponseField ? $field->values() : [];
+        return $field instanceof HeaderField ? $field->lines : [];
     }
 
     public function hasHeader(string $name): bool
@@ -67,10 +50,10 @@ final readonly class ResponseHeaders
         return !empty($this->getByName(name: $name));
     }
 
-    public function withAdded(string $name, string|array $value): ResponseHeaders
+    public function withAdded(string $name, #[SensitiveParameter] mixed $value): ResponseHeaders
     {
-        $added = ResponseField::from(name: $name, value: $value);
-        $key = $added->key();
+        $added = HeaderField::from(name: $name, value: $value)->forResponse();
+        $key = $added->key;
         $fields = $this->fields;
         $fields[$key] = $added->addedTo(existing: ($fields[$key] ?? null));
 
@@ -85,13 +68,24 @@ final readonly class ResponseHeaders
         return new ResponseHeaders(fields: $fields);
     }
 
-    public function withReplaced(string $name, string|array $value): ResponseHeaders
+    public function withReplaced(string $name, #[SensitiveParameter] mixed $value): ResponseHeaders
     {
-        $replacement = ResponseField::from(name: $name, value: $value);
-        $key = $replacement->key();
+        $replacement = HeaderField::from(name: $name, value: $value)->forResponse();
+        $key = $replacement->key;
         $fields = $this->fields;
         $fields[$key] = $replacement->replacing(existing: ($fields[$key] ?? null));
 
         return new ResponseHeaders(fields: $fields);
+    }
+
+    public function withDefaultContentType(): ResponseHeaders
+    {
+        if ($this->hasHeader(name: ResponseHeaders::CONTENT_TYPE)) {
+            return $this;
+        }
+
+        $contentType = ContentType::applicationJson(charset: Charset::UTF_8)->toString();
+
+        return $this->withAdded(name: ResponseHeaders::CONTENT_TYPE, value: $contentType);
     }
 }

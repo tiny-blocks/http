@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Client;
 
+use SensitiveParameter;
 use TinyBlocks\Http\Exceptions\UserAgentProductIsEmpty;
 use TinyBlocks\Http\Exceptions\UserAgentValueIsInvalid;
+use TinyBlocks\Http\Internal\ControlCharacters;
 
 final readonly class UserAgentProduct
 {
@@ -13,13 +15,13 @@ final readonly class UserAgentProduct
     {
     }
 
-    public static function from(string $value): UserAgentProduct
+    public static function from(#[SensitiveParameter] string $value): UserAgentProduct
     {
         if ($value === '') {
             throw UserAgentProductIsEmpty::create();
         }
 
-        if (preg_match('/[\x00-\x1F\x7F\/]/', $value) === 1) {
+        if (str_contains($value, '/') || ControlCharacters::in(text: $value)->arePresent()) {
             throw UserAgentValueIsInvalid::for(value: $value);
         }
 

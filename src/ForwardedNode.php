@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http;
 
+use SensitiveParameter;
 use TinyBlocks\Http\Exceptions\ForwardedIsInvalid;
 use TinyBlocks\Http\Internal\Forwarded\NodePort;
 
@@ -33,7 +34,7 @@ final readonly class ForwardedNode
      * @return ForwardedNode The created instance.
      * @throws ForwardedIsInvalid If the address is not an IP address.
      */
-    public static function of(string $address): ForwardedNode
+    public static function of(#[SensitiveParameter] string $address): ForwardedNode
     {
         if (filter_var($address, FILTER_VALIDATE_IP) === false) {
             throw ForwardedIsInvalid::node();
@@ -52,7 +53,7 @@ final readonly class ForwardedNode
      * @return ForwardedNode The created instance.
      * @throws ForwardedIsInvalid If the value is not an RFC 7239 node, or its port is not from 1 to 65535.
      */
-    public static function from(string $value): ForwardedNode
+    public static function from(#[SensitiveParameter] string $value): ForwardedNode
     {
         if (preg_match(ForwardedNode::PATTERN, $value, $parts, PREG_UNMATCHED_AS_NULL) !== 1) {
             throw ForwardedIsInvalid::node();

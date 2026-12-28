@@ -1,0 +1,24 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Test\TinyBlocks\Http\Models;
+
+use TinyBlocks\Mapper\Serializable;
+
+final readonly class Fee implements Serializable
+{
+    public function __construct(private int $cents)
+    {
+    }
+
+    public function toJson(): string
+    {
+        return json_encode($this->toArray(), JSON_THROW_ON_ERROR);
+    }
+
+    public function toArray(): array
+    {
+        return ['cents' => $this->cents];
+    }
+}

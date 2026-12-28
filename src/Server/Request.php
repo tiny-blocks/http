@@ -6,15 +6,18 @@ namespace TinyBlocks\Http\Server;
 
 use Psr\Http\Message\ServerRequestInterface;
 use TinyBlocks\Http\Attribute;
+use TinyBlocks\Http\Body;
 use TinyBlocks\Http\Exceptions\HeaderValueIsInvalid;
 use TinyBlocks\Http\Exceptions\MethodIsUnknown;
+use TinyBlocks\Http\Exceptions\RequestBodyIsNotJson;
 use TinyBlocks\Http\Headers;
-use TinyBlocks\Http\Internal\HeaderValue;
-use TinyBlocks\Http\Internal\Server\Request\Decoder;
-use TinyBlocks\Http\Internal\Server\Stream\StreamFactory;
+use TinyBlocks\Http\Internal\HeaderField;
+use TinyBlocks\Http\Internal\Server\Request\RequestPayload;
+use TinyBlocks\Http\Internal\Stream\StreamContent;
 use TinyBlocks\Http\Method;
 use TinyBlocks\Http\Server\Decoded\DecodedRequest;
 use TinyBlocks\Http\Server\Decoded\QueryParameters;
+use TinyBlocks\Http\Server\Decoded\Uri;
 
 /**
  * Typed wrapper around an incoming PSR-7 server request.
@@ -39,6 +42,36 @@ final readonly class Request
     }
 
     /**
+     * Returns the URI of the request, with its route parameters and its query.
+     *
+     * <p>The body is not read, unlike with {@see Request::decode()}.</p>
+     *
+     * @return Uri The Uri value object built from the request.
+     */
+    public function uri(): Uri
+    {
+        return Uri::from(request: $this->request);
+    }
+
+    /**
+     * Returns the body of the request, or an empty one when it cannot be decoded.
+     *
+     * <p>The body is read and decoded on every call, so keep the result instead of calling this again. An
+     * <code>application/x-www-form-urlencoded</code> or <code>multipart/form-data</code> body gives its fields, and
+     * any other one is read as JSON.</p>
+     *
+     * <p>A JSON object or array is read as such whatever its declared type, so a page of another site can send one
+     * without a preflight. An endpoint that authenticates by cookie needs <code>SameSite</code>, a token, or its own
+     * check of <code>Content-Type</code>.</p>
+     *
+     * @return Body The decoded body of the request.
+     */
+    public function body(): Body
+    {
+        return Body::fromServerRequest(request: $this->request);
+    }
+
+    /**
      * Returns the query parameters carried by the request URI.
      *
      * @return QueryParameters The QueryParameters value object built from the request.
@@ -49,17 +82,33 @@ final readonly class Request
     }
 
     /**
+     * Returns a cookie sent with the request wrapped as a typed Attribute, or null when absent.
+     *
+     * <p>PHP replaces the dots and the spaces of a cookie name with underscores. A cookie sent as
+     * <code>name[key]</code> is an array under <code>name</code>, read through {@see Attribute::toArray()}.</p>
+     *
+     * @param string $name The cookie name to look up, case-sensitively.
+     * @return Attribute|null The Attribute wrapping the decoded value, or null when the cookie is absent.
+     */
+    public function cookie(string $name): ?Attribute
+    {
+        $value = ($this->request->getCookieParams()[$name] ?? null);
+
+        return is_null($value) ? null : Attribute::from(value: $value);
+    }
+
+    /**
      * Decodes the PSR-7 server request into a typed view of URI and body.
      *
-     * <p>The body is read and decoded on every call, so keep the result instead of calling this again. An
-     * <code>application/x-www-form-urlencoded</code> or <code>multipart/form-data</code> body gives its fields, and
-     * any other one is read as JSON. A JSON object or array is read as such whatever its declared type.</p>
+     * <p>The body is read and decoded on every call, by the rules of {@see Request::body()}, so keep the result
+     * instead of calling this again. Its declared type is not checked, so an endpoint that authenticates by cookie
+     * needs <code>SameSite</code>, a token, or its own check of <code>Content-Type</code>.</p>
      *
      * @return DecodedRequest A decoded view exposing the URI and the parsed body.
      */
     public function decode(): DecodedRequest
     {
-        return Decoder::from(request: $this->request)->decode();
+        return DecodedRequest::from(uri: $this->uri(), body: $this->body());
     }
 
     /**
@@ -77,9 +126,9 @@ final readonly class Request
             return null;
         }
 
-        $value = HeaderValue::from(value: implode(', ', $this->request->getHeader($name)));
+        $field = HeaderField::from(name: $name, value: implode(', ', $this->request->getHeader($name)));
 
-        return Attribute::from(value: $value->toString());
+        return Attribute::from(value: $field->value());
     }
 
     /**
@@ -116,6 +165,21 @@ final readonly class Request
      */
     public function rawBody(): string
     {
-        return StreamFactory::fromStream(stream: $this->request->getBody())->content();
+        return StreamContent::of(stream: $this->request->getBody())->whole();
+    }
+
+    /**
+     * Returns the body of the request, refusing one that is neither a form nor a JSON object or array.
+     *
+     * <p>The strict counterpart of {@see Request::body()}, for a caller that must not take a truncated document for
+     * an empty payload. An empty body gives an empty Body, or the fields the PSR-7 request already parsed. A form
+     * gives its fields, and none for a <code>multipart/form-data</code> body that the framework did not parse.</p>
+     *
+     * @return Body The decoded body of the request.
+     * @throws RequestBodyIsNotJson If the body is neither empty, nor a form, nor a JSON object or array.
+     */
+    public function bodyOrFail(): Body
+    {
+        return Body::fromArray(data: RequestPayload::from(request: $this->request)->toArrayOrFail());
     }
 }

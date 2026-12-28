@@ -7,11 +7,11 @@ namespace TinyBlocks\Http\Exceptions;
 use RuntimeException;
 
 /**
- * Raised when the body of a streamed response is read after its stream was closed unread.
+ * Raised when the body of a response is read after its stream was closed unread.
  *
  * <p>The stream of a streamed response is closed by <code>close()</code>, and by a first read of the
- * body that fails, such as one exceeding the byte ceiling. Either way the body was not read whole,
- * so there is nothing left to read.</p>
+ * body that fails, such as one exceeding the byte ceiling. A PSR-7 stream closed or detached by hand counts too.
+ * Either way the body was not read whole, so there is nothing left to read.</p>
  */
 final class ResponseStreamIsClosed extends RuntimeException implements HttpException
 {
