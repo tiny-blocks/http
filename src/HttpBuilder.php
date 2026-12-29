@@ -50,12 +50,11 @@ final readonly class HttpBuilder
             throw HttpConfigurationInvalid::missingBaseUrl();
         }
 
-        $baseUrl = BaseUrl::from(value: $this->baseUrl)->restrictedTo(schemes: $this->baseUrlSchemes);
-
         return Http::with(
-            baseUrl: $baseUrl->toString(),
+            baseUrl: $this->baseUrl,
             transport: $this->transport,
-            defaultHeaders: ($this->defaultHeaders ?? Headers::empty())
+            defaultHeaders: $this->defaultHeaders,
+            baseUrlSchemes: $this->baseUrlSchemes
         );
     }
 

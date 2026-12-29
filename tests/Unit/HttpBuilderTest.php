@@ -23,9 +23,6 @@ use TinyBlocks\Http\HttpBuilder;
 
 final class HttpBuilderTest extends TestCase
 {
-    private const string NOT_HTTPS_PATTERN = '#^Base URL is not https\. An http:// or empty base URL is refused when '
-        . 'only https is accepted\.$#D';
-
     public function testWithBaseUrlWhenHttpGivenThenAccepts(): void
     {
         /** @Given an empty builder */
@@ -185,12 +182,13 @@ final class HttpBuilderTest extends TestCase
     }
 
     #[DataProvider('refusedBuilders')]
-    public function testBuildWhenOnlyHttpsAcceptedThenBaseUrlIsNotHttps(HttpBuilder $builder): void
+    public function testBuildWhenOnlyHttpsAcceptedThenBaseUrlIsNotHttps(HttpBuilder $builder, string $expected): void
     {
         /** @Given a builder accepting https only, with a base URL that is not https */
-        /** @Then an exception that does not carry the base URL is raised */
+        /** @Then an exception naming the base URL without its secrets is raised */
+        $template = 'Base URL <%s> is not https. An http:// or empty base URL is refused when only https is accepted.';
         $this->expectException(BaseUrlIsNotHttps::class);
-        $this->expectExceptionMessageMatches(self::NOT_HTTPS_PATTERN);
+        $this->expectExceptionMessage(sprintf($template, $expected));
 
         /** @When the client is built */
         $builder->build();
@@ -450,28 +448,39 @@ final class HttpBuilderTest extends TestCase
 
         return [
             'http, schemes given first' => [
-                $restricted
+                'builder'  => $restricted
                     ->withBaseUrl(url: 'http://api.example.com')
                     ->withTransport(transport: $transport)
-                    ->withDefaultHeaders(headers: Headers::empty())
+                    ->withDefaultHeaders(headers: Headers::empty()),
+                'expected' => 'http://api.example.com'
             ],
             'http, schemes given last'  => [
-                Http::create()
+                'builder'  => Http::create()
                     ->withBaseUrl(url: 'http://api.example.com')
                     ->withTransport(transport: $transport)
-                    ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY)
+                    ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY),
+                'expected' => 'http://api.example.com'
             ],
             'http in capital letters'   => [
-                Http::create()
+                'builder'  => Http::create()
                     ->withBaseUrl(url: 'HTTP://api.example.com')
                     ->withTransport(transport: $transport)
-                    ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY)
+                    ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY),
+                'expected' => 'HTTP://api.example.com'
+            ],
+            'http with secrets'         => [
+                'builder'  => Http::create()
+                    ->withBaseUrl(url: 'http://user:SECRET@api.example.com:8080/v1?api_key=SECRET')
+                    ->withTransport(transport: $transport)
+                    ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY),
+                'expected' => 'http://api.example.com:8080/v1'
             ],
             'an empty base URL'         => [
-                Http::create()
+                'builder'  => Http::create()
                     ->withBaseUrl(url: '')
                     ->withTransport(transport: $transport)
-                    ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY)
+                    ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY),
+                'expected' => ''
             ]
         ];
     }

@@ -12,6 +12,16 @@ enum FormEncoding: string
     case MULTIPART = 'multipart/form-data';
     case URL_ENCODED = 'application/x-www-form-urlencoded';
 
+    public static function isNamedIn(string $line): bool
+    {
+        $contentType = strtolower($line);
+
+        return array_any(
+            FormEncoding::cases(),
+            static fn(FormEncoding $encoding): bool => str_contains($contentType, $encoding->value)
+        );
+    }
+
     public static function tryFromHeader(string $line): ?FormEncoding
     {
         return FormEncoding::tryFrom(strtolower(trim(strstr($line, ';', true) ?: $line)));

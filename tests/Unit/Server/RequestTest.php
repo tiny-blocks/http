@@ -79,6 +79,25 @@ final class RequestTest extends TestCase
         self::assertNull(Request::from(request: $serverRequest)->header(name: 'X-Missing'));
     }
 
+    #[DataProvider('refusedForms')]
+    public function testJsonBodyWhenTheBodyIsAFormThenIsEmpty(
+        string $content,
+        ?array $fields,
+        string $contentType
+    ): void {
+        /** @Given a server request carrying a form */
+        $serverRequest = new ServerRequest(method: 'POST', uri: 'https://api.example.com/dragons')
+            ->withHeader('Content-Type', $contentType)
+            ->withParsedBody($fields)
+            ->withBody($this->factory->createStream($content));
+
+        /** @When the body is read as JSON only */
+        $body = Request::from(request: $serverRequest)->jsonBody();
+
+        /** @Then none of its fields is exposed */
+        self::assertSame([], $body->toArray());
+    }
+
     #[DataProvider('unreadableBodies')]
     public function testBodyWhenTheBodyIsUnreadableThenIsEmpty(string $content): void
     {
@@ -138,6 +157,21 @@ final class RequestTest extends TestCase
 
         /** @Then its fields are exposed */
         self::assertSame($expected, $body->toArray());
+    }
+
+    #[DataProvider('unreadableBodies')]
+    public function testJsonBodyWhenTheBodyIsUnreadableThenIsEmpty(string $content): void
+    {
+        /** @Given a server request whose body is not a JSON object or array, with fields already parsed */
+        $serverRequest = new ServerRequest(method: 'POST', uri: 'https://api.example.com/dragons')
+            ->withBody($this->factory->createStream($content))
+            ->withParsedBody(['name' => 'Hydra']);
+
+        /** @When the body is read as JSON only */
+        $body = Request::from(request: $serverRequest)->jsonBody();
+
+        /** @Then it is empty */
+        self::assertSame([], $body->toArray());
     }
 
     public function testRawBodyWhenBodyEmptyThenReturnsEmptyString(): void
@@ -214,6 +248,28 @@ final class RequestTest extends TestCase
 
         /** @Then the value is returned */
         self::assertSame('dragon-id', $actual->toString());
+    }
+
+    #[DataProvider('jsonBodies')]
+    public function testJsonBodyWhenTheBodyIsJsonThenExposesItsFields(
+        string $content,
+        ?array $fields,
+        array $expected,
+        ?string $contentType
+    ): void {
+        /** @Given a server request carrying a JSON body */
+        $serverRequest = new ServerRequest(
+            method: 'POST',
+            uri: 'https://api.example.com/dragons',
+            headers: array_filter(['Content-Type' => $contentType]),
+            body: $this->factory->createStream($content)
+        )->withParsedBody($fields);
+
+        /** @When the body is read as JSON only */
+        $body = Request::from(request: $serverRequest)->jsonBody();
+
+        /** @Then its fields are exposed */
+        self::assertSame($expected, $body->toArray());
     }
 
     public function testMethodWhenPostRequestGivenThenReturnsPostEnum(): void
@@ -958,12 +1014,106 @@ final class RequestTest extends TestCase
         ];
     }
 
+    public static function jsonBodies(): array
+    {
+        return [
+            'JSON'                         => [
+                'content'     => '{"name":"Hydra"}',
+                'fields'      => null,
+                'expected'    => ['name' => 'Hydra'],
+                'contentType' => 'application/json'
+            ],
+            'JSON list'                    => [
+                'content'     => '["Fire","Flight"]',
+                'fields'      => null,
+                'expected'    => ['Fire', 'Flight'],
+                'contentType' => 'application/json'
+            ],
+            'JSON without a type'          => [
+                'content'     => '{"name":"Hydra"}',
+                'fields'      => null,
+                'expected'    => ['name' => 'Hydra'],
+                'contentType' => null
+            ],
+            'JSON declared as URL-encoded' => [
+                'content'     => '{"name":"Hydra"}',
+                'fields'      => ['{"name":"Hydra"}' => ''],
+                'expected'    => ['name' => 'Hydra'],
+                'contentType' => 'application/x-www-form-urlencoded'
+            ],
+            'Empty body'                   => [
+                'content'     => '',
+                'fields'      => null,
+                'expected'    => [],
+                'contentType' => 'application/json'
+            ],
+            'JSON parsed by the framework' => [
+                'content'     => '',
+                'fields'      => ['name' => 'Hydra'],
+                'expected'    => ['name' => 'Hydra'],
+                'contentType' => 'application/json'
+            ],
+            'Parsed JSON without a type'   => [
+                'content'     => '',
+                'fields'      => ['name' => 'Hydra'],
+                'expected'    => ['name' => 'Hydra'],
+                'contentType' => null
+            ]
+        ];
+    }
+
     public static function cookieValues(): array
     {
         return [
             'Text'           => ['value' => 'abc123', 'text' => 'abc123', 'entries' => []],
             'Empty text'     => ['value' => '', 'text' => '', 'entries' => []],
             'Nested entries' => ['value' => ['id' => '7'], 'text' => '', 'entries' => ['id' => '7']]
+        ];
+    }
+
+    public static function refusedForms(): array
+    {
+        return [
+            'Multipart that nothing parsed'           => [
+                'content'     => "--b\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nHydra\r\n--b--",
+                'fields'      => null,
+                'contentType' => 'multipart/form-data; boundary=b'
+            ],
+            'Multipart parsed by the framework'       => [
+                'content'     => "--b\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nHydra\r\n--b--",
+                'fields'      => ['name' => 'Hydra'],
+                'contentType' => 'multipart/form-data; boundary=b'
+            ],
+            'Multipart whose content PHP consumed'    => [
+                'content'     => '',
+                'fields'      => ['name' => 'Hydra'],
+                'contentType' => 'Multipart/Form-Data; boundary=b'
+            ],
+            'Multipart with a comma after the type'   => [
+                'content'     => '',
+                'fields'      => ['name' => 'Hydra'],
+                'contentType' => 'multipart/form-data, text/plain; boundary=b'
+            ],
+            'URL-encoded that nothing parsed'         => [
+                'content'     => 'name=Hydra',
+                'fields'      => null,
+                'contentType' => 'application/x-www-form-urlencoded'
+            ],
+            'URL-encoded parsed by the framework'     => [
+                'content'     => 'name=Hydra',
+                'fields'      => ['name' => 'Hydra'],
+                'contentType' => 'application/x-www-form-urlencoded; charset=UTF-8'
+            ],
+            'URL-encoded parsed, without its content' => [
+                'content'     => '',
+                'fields'      => ['name' => 'Hydra'],
+                'contentType' => 'application/x-www-form-urlencoded'
+            ],
+            'URL-encoded that reads as a number'      => [
+                'content'     => '42',
+                'fields'      => ['42' => ''],
+                'contentType' => 'application/x-www-form-urlencoded'
+            ]
         ];
     }
 

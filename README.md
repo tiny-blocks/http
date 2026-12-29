@@ -8,6 +8,7 @@
     + [Server requests](#server-requests)
         - [decode](#decode)
         - [bodyOrFail](#bodyorfail)
+        - [jsonBody](#jsonbody)
         - [Attribute](#attribute)
         - [route](#route)
         - [query](#query)
@@ -181,6 +182,26 @@ $request->bodyOrFail()->get(key: 'amount')->toFloat(); # 12.5
 
 Raises `TinyBlocks\Http\Exceptions\RequestBodyIsNotJson` when the body is neither empty, nor a form, nor a JSON object
 or list.
+
+#### jsonBody
+
+Gives the body read as JSON only, for an endpoint that accepts no form. `body`, `decode`, and `bodyOrFail` give the
+fields of a form, and this method never does, not even the ones that the framework parsed.
+
+```php
+$request->jsonBody()->get(key: 'amount')->toFloat(); # 12.5
+```
+
+| Body received                                      | `jsonBody()`                       |
+|----------------------------------------------------|------------------------------------|
+| A JSON object or list, whatever its `Content-Type` | Its fields, or its elements.       |
+| A form, URL-encoded or multipart                   | Empty.                             |
+| Malformed JSON, or a JSON text, number, or null    | Empty.                             |
+| Nothing, and the `Content-Type` names a form       | Empty.                             |
+| Nothing, with any other `Content-Type`, or none    | What the framework parsed, if any. |
+
+It raises no exception. **Give it the request with the `Content-Type` that was received.** Without that header, the
+fields that the framework parsed from a form are read as if they were JSON.
 
 #### Attribute
 
@@ -557,7 +578,8 @@ $http = Http::create()->withBaseUrl(url: 'https://api.example.com/v1')->withTran
 $http = Http::with(baseUrl: 'https://api.example.com/v1', transport: $transport);
 ```
 
-The two lines do the same. The builder of `create` also has the option [withBaseUrlSchemes](#withbaseurlschemes).
+The two lines do the same. The options [withBaseUrlSchemes](#withbaseurlschemes) and
+[withDefaultHeaders](#withdefaultheaders) of the builder are also arguments of `with`.
 
 Raises `BaseUrlIsInvalid` when the base URL is not `http` or `https`, has no valid host and port, or has a fragment, and
 `HttpConfigurationInvalid` from `build()` when the base URL or the transport is missing.
@@ -598,7 +620,7 @@ none to set:
 #### withBaseUrlSchemes
 
 Refuses a base URL that is not `https`, so a wrong configuration fails before any request is sent. Choose the case by
-the environment when the local one uses `http`.
+the environment when the local one uses `http`. `Http::with` takes the same in `baseUrlSchemes`.
 
 | `BaseUrlSchemes` | Base URL accepted                             |
 |------------------|-----------------------------------------------|
@@ -611,9 +633,20 @@ $http = $builder->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY)->build
 BaseUrlSchemes::HTTPS_ONLY->accepts(baseUrl: 'http://localhost'); # false
 ```
 
+```php
+$http = Http::with(
+    baseUrl: 'https://api.example.com',
+    transport: $transport,
+    baseUrlSchemes: BaseUrlSchemes::HTTPS_ONLY
+);
+```
+
 It does not cover redirects, which have their own [option](#httpsonly-and-withoutdowngrade).
 
-Raises `BaseUrlIsNotHttps` from `build()` when `HTTPS_ONLY` refuses the base URL.
+Raises `BaseUrlIsNotHttps` from `build()` or `with()` when `HTTPS_ONLY` refuses the base URL. The message names the base
+URL without its user, password, query, and fragment. **The path is kept, so a secret in it is in the message.** To
+refuse an address of your own, raise it with `BaseUrlIsNotHttps::for(url: $url)`. `BaseUrlIsNotHttps::create()` names no
+base URL.
 
 #### withDefaultHeaders
 
