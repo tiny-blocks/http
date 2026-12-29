@@ -14,22 +14,24 @@ use TinyBlocks\Http\Internal\Client\Exceptions\PathParameterIsInvalid;
 
 final readonly class RequestResolver
 {
-    private const array JSON_DEFAULTS = [
-        'Accept'       => 'application/json',
-        'Content-Type' => 'application/json'
-    ];
+    private const array ACCEPT_JSON = ['Accept' => 'application/json'];
+    private const array JSON_CONTENT = ['Content-Type' => 'application/json'];
 
-    private function __construct(private BaseUrl $baseUrl, private Headers $defaultHeaders)
-    {
+    private function __construct(
+        private BaseUrl $baseUrl,
+        private Headers $contentHeaders,
+        private Headers $defaultHeaders
+    ) {
     }
 
     public static function withBaseUrl(BaseUrl $baseUrl, Headers $defaultHeaders): RequestResolver
     {
-        $jsonDefaults = Headers::fromArray(entries: RequestResolver::JSON_DEFAULTS);
+        $withAccept = $defaultHeaders->mergedWith(other: Headers::fromArray(entries: self::ACCEPT_JSON));
 
         return new RequestResolver(
             baseUrl: $baseUrl,
-            defaultHeaders: $defaultHeaders->mergedWith(other: $jsonDefaults)
+            contentHeaders: $withAccept->mergedWith(other: Headers::fromArray(entries: self::JSON_CONTENT)),
+            defaultHeaders: $withAccept
         );
     }
 
@@ -43,7 +45,7 @@ final readonly class RequestResolver
 
         return $request
             ->withUrl(url: $address)
-            ->withMergedHeaders(defaults: $this->defaultHeaders)
+            ->withMergedHeaders(defaults: is_null($request->body()) ? $this->defaultHeaders : $this->contentHeaders)
             ->withPathParameters(pathParameters: null)
             ->withQueryParameters(queryParameters: null);
     }

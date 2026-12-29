@@ -622,14 +622,10 @@ $defaults = Headers::fromArray(entries: ['Authorization' => 'Bearer token']);
 $http = Http::with(baseUrl: 'https://api.example.com', transport: $transport, defaultHeaders: $defaults);
 ```
 
-A header of the request wins over a default one, and both win over the ones of the library, which are
-`Accept: application/json` and `Content-Type: application/json`. They go with every request, so use `withoutHeader` on
-the request for a server that refuses the type when there is no body. For a value that changes, use
-[HeaderSettingClient](#headersettingclient).
-
-```php
-Client\Request::delete(url: '/charges/1')->withoutHeader(name: 'Content-Type');
-```
+A header of the request wins over a default one, and both win over the ones of the library: `Accept: application/json`
+on every request, and `Content-Type: application/json` on a request that has a body. For a server that demands the type
+on a request without a body, set it here or with `withHeader`. A header set by you is always sent. For a value that
+changes, use [HeaderSettingClient](#headersettingclient).
 
 #### HeaderSettingClient
 
