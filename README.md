@@ -2,8 +2,6 @@
 
 [![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/tiny-blocks/http/blob/main/LICENSE)
 
-Documentation: [tiny-blocks.github.io/http](https://tiny-blocks.github.io/http/)
-
 * [Overview](#overview)
 * [Installation](#installation)
 * [How to use](#how-to-use)
@@ -89,6 +87,8 @@ client and adds retries, redirects, and typed failures.
 
 It is not a framework, a router, or a network client. Bring the PSR-7 request from your framework, and a PSR-18 client
 such as Guzzle to send requests.
+
+Documentation: [tiny-blocks.github.io/http](https://tiny-blocks.github.io/http/)
 
 ## Installation
 
