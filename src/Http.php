@@ -76,10 +76,10 @@ final readonly class Http
     /**
      * Sends a request through the configured transport and returns the response.
      *
-     * The request is first resolved against the configured base URL and the JSON defaults
-     * (Accept: application/json, Content-Type: application/json), which custom headers in the
-     * request override and {@see Request::withoutHeader()} removes. A path that escapes the base URL raises
-     * MalformedPath before the transport is invoked. Transport-level failures
+     * The request is first resolved against the configured base URL and the JSON defaults, which are
+     * Accept: application/json and, when the request has a body, Content-Type: application/json. Custom
+     * headers in the request override them and {@see Request::withoutHeader()} removes them. A path that
+     * escapes the base URL raises MalformedPath before the transport is invoked. Transport-level failures
      * surface as HttpException subclasses.
      *
      * @param Request $request The outbound request to send.

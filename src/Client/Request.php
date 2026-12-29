@@ -336,10 +336,8 @@ final readonly class Request
     /**
      * Returns a copy of the Request without the named header, whatever its casing.
      *
-     * <p>A header that the client would add by default is left out as well. An API that refuses a request without a
-     * body that carries <code>Content-Type: application/json</code> is sent one without it this way. A header of the
-     * same name set later, by {@see Request::withHeader()} or by the form of {@see Request::withFormBody()}, is
-     * sent.</p>
+     * <p>A header that the client would add by default is left out as well. A header of the same name set later, by
+     * {@see Request::withHeader()} or by the form of {@see Request::withFormBody()}, is sent.</p>
      *
      * @param string $name The name of the header to leave out.
      * @return Request A new instance sent without the header.

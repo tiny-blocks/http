@@ -428,26 +428,6 @@ final class HttpTest extends TestCase
         $http->send(request: Request::get(url: $url));
     }
 
-    public function testSendWhenNoDefaultHeadersGivenThenJsonDefaultsStillApply(): void
-    {
-        /** @Given a capturing client */
-        $client = CapturingClient::returningStatus(statusCode: 200);
-
-        /** @And an Http instance without default headers */
-        $http = Http::with(
-            baseUrl: 'https://api.example.com',
-            transport: NetworkTransport::with(client: $client, factory: $this->factory)
-        );
-
-        /** @When sending a plain request */
-        $http->send(request: Request::get(url: '/dragons'));
-
-        /** @Then the JSON defaults are applied */
-        self::assertNotNull($client->captured);
-        self::assertSame('application/json', $client->captured->getHeaderLine('Accept'));
-        self::assertSame('application/json', $client->captured->getHeaderLine('Content-Type'));
-    }
-
     public function testWithWhenJavascriptSchemeGivenThenThrowsBaseUrlIsInvalid(): void
     {
         /** @Given a transport seeded with a response */
@@ -581,6 +561,24 @@ final class HttpTest extends TestCase
             /** @Then the reason keeps the text without the secret */
             self::assertSame($expected, $exception->reason());
         }
+    }
+
+    #[DataProvider('requestsWithTheirHeaders')]
+    public function testSendWhenNoDefaultHeadersGivenThenTheJsonTypeFollowsTheBody(
+        Request $request,
+        array $expected
+    ): void {
+        /** @Given a transport that keeps the requests it receives */
+        $transport = InMemoryTransport::with(responses: [Response::with(code: Code::OK)]);
+
+        /** @And an Http without default headers */
+        $http = Http::with(baseUrl: 'https://api.example.com', transport: $transport);
+
+        /** @When the request is sent */
+        $http->send(request: $request);
+
+        /** @Then the type of the body is sent only when there is a body to describe */
+        self::assertSame($expected, $transport->lastReceivedRequest()?->headers()->toArray());
     }
 
     public function testSendWhenPerRequestContentTypeGivenThenOverridesJsonDefault(): void
@@ -1219,6 +1217,43 @@ final class HttpTest extends TestCase
                 '/users?id={userId}',
                 'Path "/users" and its parameters do not have the same names: userId.',
                 ['userId' => 'SECRET']
+            ]
+        ];
+    }
+
+    public static function requestsWithTheirHeaders(): array
+    {
+        $json = 'application/json';
+        $form = 'application/x-www-form-urlencoded';
+        $capture = Request::post(url: '/charges/1/capture');
+
+        return [
+            'a GET'                        => [Request::get(url: '/charges'), ['Accept' => $json]],
+            'a DELETE'                     => [Request::delete(url: '/charges/1'), ['Accept' => $json]],
+            'a POST without a body'        => [$capture, ['Accept' => $json]],
+            'a POST with a body'           => [
+                Request::post(url: '/charges', body: ['amount' => 1]),
+                ['Accept' => $json, 'Content-Type' => $json]
+            ],
+            'an empty array'               => [
+                Request::post(url: '/charges', body: []),
+                ['Accept' => $json, 'Content-Type' => $json]
+            ],
+            'an empty object'              => [
+                $capture->withObjectBody(fields: []),
+                ['Accept' => $json, 'Content-Type' => $json]
+            ],
+            'an empty form'                => [
+                $capture->withFormBody(fields: []),
+                ['Content-Type' => $form, 'Accept' => $json]
+            ],
+            'a type given without a body'  => [
+                $capture->withHeader(name: 'content-type', value: 'text/csv'),
+                ['content-type' => 'text/csv', 'Accept' => $json]
+            ],
+            'a body with its type removed' => [
+                Request::post(url: '/charges', body: ['amount' => 1])->withoutHeader(name: 'Content-Type'),
+                ['Accept' => $json]
             ]
         ];
     }
