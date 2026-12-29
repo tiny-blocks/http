@@ -14,7 +14,7 @@ use TinyBlocks\Http\Internal\RedactedUrl;
  * Raised when a redirect points at a target a {@see RedirectPolicy} does not follow.
  *
  * <p>A target is followed only when it resolves to a valid absolute URL, with a host, over a scheme the
- * policy allows: <code>http</code> or <code>https</code>, or <code>https</code> alone for an https-only
+ * policy allows: <code>http</code> or <code>https</code>, or <code>https</code> alone for an HTTPS-only
  * policy and for a request over https under a policy without downgrade. A target the PSR-17 factory cannot
  * build a URI from, such as one with a port out of range, is refused too, and so is a response whose
  * <code>Location</code> lines name different targets. A PSR-18 request exception:

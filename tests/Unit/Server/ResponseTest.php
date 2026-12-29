@@ -347,7 +347,7 @@ final class ResponseTest extends TestCase
         /** @When seeking past the opening brace */
         $stream->seek(1);
 
-        /** @Then the position reports the seeked offset */
+        /** @Then the position reports the requested offset */
         self::assertSame(1, $stream->tell());
     }
 
@@ -1119,7 +1119,7 @@ final class ResponseTest extends TestCase
         /** @When seeking past the opening brace */
         $stream->seek(1);
 
-        /** @Then the next read starts at the seeked offset */
+        /** @Then the next read starts at the requested offset */
         self::assertSame('"', $stream->read(1));
     }
 

@@ -109,7 +109,7 @@ final class RedirectPolicyTest extends TestCase
 
     public function testSendRequestWhenHttpAndHttpsTargetsGivenThenFollowsBoth(): void
     {
-        /** @Given a network redirecting to an http target, then to an https target, then succeeding */
+        /** @Given a network redirecting to an HTTP target, then to an HTTPS target, then succeeding */
         $this->network->answers(
             $this->factory->createResponse(302)->withHeader('Location', 'http://a.test/'),
             $this->factory->createResponse(302)->withHeader('Location', 'https://b.test/'),
@@ -439,7 +439,7 @@ final class RedirectPolicyTest extends TestCase
 
     public function testSendRequestWhenHttpsOnlyAndUppercaseHttpsTargetGivenThenFollowsIt(): void
     {
-        /** @Given a network redirecting to an https target written in uppercase and then succeeding */
+        /** @Given a network redirecting to an HTTPS target written in uppercase and then succeeding */
         $this->network->answers(
             $this->factory->createResponse(302)->withHeader('Location', 'HTTPS://Files.Example.COM/records.csv'),
             $this->factory->createResponse()
@@ -744,7 +744,7 @@ final class RedirectPolicyTest extends TestCase
 
     public function testSendRequestWhenDowngradeIsRefusedAndRequestIsHttpThenFollowsBothSchemes(): void
     {
-        /** @Given a network redirecting to an http target, then to an https target, then succeeding */
+        /** @Given a network redirecting to an HTTP target, then to an HTTPS target, then succeeding */
         $this->network->answers(
             $this->factory->createResponse(302)->withHeader('Location', 'http://a.test/'),
             $this->factory->createResponse(302)->withHeader('Location', 'https://b.test/'),

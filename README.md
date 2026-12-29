@@ -419,7 +419,7 @@ These rules apply to every header of a response, also to the ones given at its c
 
 #### ContentType
 
-Gives the media type of a response, with an optional charset. It replaces the JSON default.
+Gives the media type of the response, with an optional charset. It replaces the JSON default.
 
 ```php
 $page = Server\Response::ok('<h1>Hello</h1>', ContentType::textHtml(charset: Charset::UTF_8));
@@ -583,7 +583,7 @@ $http = Http::with(
 );
 ```
 
-`$guzzle` and `$factory` are these ones in the short examples below.
+The short examples below use these `$guzzle` and `$factory`.
 
 **Set the timeouts on the PSR-18 client, or a request can wait forever.** PSR-18 has no timeout, so this library has
 none to set:

@@ -38,7 +38,7 @@ use TinyBlocks\Http\Internal\Client\RedirectSchemes;
  *
  * <p>A redirect beyond the last hop allowed raises {@see RedirectLimitExceeded}, and a target that is
  * not an absolute <code>http</code> or <code>https</code> URL, or not <code>https</code> for an
- * https-only policy, raises {@see RedirectTargetRefused}. So does a redirect whose <code>Location</code>
+ * HTTPS-only policy, raises {@see RedirectTargetRefused}. So does a redirect whose <code>Location</code>
  * lines name different targets. A redirect without a <code>Location</code> is returned as the response.</p>
  *
  * @see https://www.rfc-editor.org/rfc/rfc9110#section-15.4
@@ -104,9 +104,9 @@ final readonly class RedirectPolicy
     /**
      * Returns a copy of the RedirectPolicy that never goes from https to http.
      *
-     * <p>A redirect from http may still lead to either scheme. An https-only policy stays https-only.</p>
+     * <p>A redirect from http may still lead to either scheme. An HTTPS-only policy stays HTTPS-only.</p>
      *
-     * @return RedirectPolicy A new instance refusing an http target once the request went over https.
+     * @return RedirectPolicy A new instance refusing an HTTP target once the request went over https.
      */
     public function withoutDowngrade(): RedirectPolicy
     {

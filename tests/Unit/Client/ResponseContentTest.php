@@ -110,7 +110,7 @@ final class ResponseContentTest extends TestCase
         /** @When reading the raw content */
         $content = $response->content();
 
-        /** @Then the content is the body encoded as JSON, slashes, fractions and unicode kept */
+        /** @Then the content is the body encoded as JSON, slashes, fractions and Unicode kept */
         self::assertSame('{"path":"/v1","ratio":1.0,"city":"Zürich"}', $content);
     }
 

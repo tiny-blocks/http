@@ -279,7 +279,7 @@ final class HttpBuilderTest extends TestCase
     #[DataProvider('urlsOutsideTheBaseUrl')]
     public function testSendWhenOnlyHttpsAcceptedThenNoUrlGoesAroundTheBaseUrl(string $url): void
     {
-        /** @Given an Http accepting an https base URL only */
+        /** @Given an Http accepting only an HTTPS base URL */
         $http = Http::create()
             ->withBaseUrl(url: 'https://api.example.com')
             ->withTransport(transport: InMemoryTransport::with(responses: []))
@@ -325,7 +325,7 @@ final class HttpBuilderTest extends TestCase
         /** @Then an exception indicating the base URL is invalid is thrown */
         $this->expectException(BaseUrlIsInvalid::class);
 
-        /** @When setting an ftp:// base URL */
+        /** @When setting an FTP base URL */
         $builder->withBaseUrl(url: 'ftp://example.com');
     }
 

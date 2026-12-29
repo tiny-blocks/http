@@ -410,7 +410,7 @@ final class CookieTest extends TestCase
         $cookie = Cookie::create(name: 'session', value: 'abc')
             ->withExpires(expires: new DateTimeImmutable('2030-01-15 12:00:00 UTC'));
 
-        /** @When Max-Age is set afterwards */
+        /** @When Max-Age is set afterward */
         $updated = $cookie->withMaxAge(seconds: 3600);
 
         /** @Then only Max-Age is emitted; Expires is cleared */
@@ -435,7 +435,7 @@ final class CookieTest extends TestCase
         /** @Given a cookie with a Max-Age attribute */
         $cookie = Cookie::create(name: 'session', value: 'abc')->withMaxAge(seconds: 3600);
 
-        /** @When Expires is set afterwards */
+        /** @When Expires is set afterward */
         $updated = $cookie->withExpires(expires: new DateTimeImmutable('2030-01-15 12:00:00 UTC'));
 
         /** @Then only Expires is emitted; Max-Age is cleared */
