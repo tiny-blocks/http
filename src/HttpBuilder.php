@@ -64,7 +64,7 @@ final readonly class HttpBuilder
      *
      * @param string $url The absolute base URL prepended to every request path.
      * @return HttpBuilder A new builder instance.
-     * @throws BaseUrlIsInvalid If the URL is not empty and is not an http:// or https:// URL with a valid host and
+     * @throws BaseUrlIsInvalid If the URL is not empty and is not an HTTP or HTTPS URL with a valid host and
      *                          port and no fragment. Validation happens immediately, before build() is called.
      */
     public function withBaseUrl(#[SensitiveParameter] string $url): HttpBuilder

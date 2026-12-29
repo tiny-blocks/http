@@ -249,7 +249,7 @@ final class HttpTest extends TestCase
         /** @Then an exception indicating the base URL is invalid is thrown */
         $this->expectException(BaseUrlIsInvalid::class);
 
-        /** @When constructing Http with an ftp:// base URL */
+        /** @When constructing Http with an FTP base URL */
         Http::with(baseUrl: 'ftp://example.com', transport: $transport);
     }
 
