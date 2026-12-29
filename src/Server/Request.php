@@ -169,6 +169,28 @@ final readonly class Request
     }
 
     /**
+     * Returns the body of the request read as JSON only, or an empty one when it is not a JSON object or array.
+     *
+     * <p>For an endpoint that accepts no form. {@see Request::body()} and {@see Request::bodyOrFail()} give the fields
+     * of an <code>application/x-www-form-urlencoded</code> or <code>multipart/form-data</code> body, and this method
+     * never does, not even the ones the PSR-7 request already parsed.</p>
+     *
+     * <p>An empty body, a malformed document, and a JSON scalar or null give an empty Body, with no exception, as in
+     * {@see Request::body()}. A JSON list gives its elements by position. When the raw body is empty and the
+     * <code>Content-Type</code> names no form, the parsed body of the request is used, so give the request with the
+     * <code>Content-Type</code> it was received with.</p>
+     *
+     * <p>A JSON object or array is read whatever its declared type, so this method does not replace a check of
+     * <code>Content-Type</code> against a request that another site makes.</p>
+     *
+     * @return Body The decoded body of the request.
+     */
+    public function jsonBody(): Body
+    {
+        return Body::fromArray(data: RequestPayload::fromJson(request: $this->request)->toArray());
+    }
+
+    /**
      * Returns the body of the request, refusing one that is neither a form nor a JSON object or array.
      *
      * <p>The strict counterpart of {@see Request::body()}, for a caller that must not take a truncated document for

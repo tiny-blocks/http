@@ -9,6 +9,7 @@ use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\Client\Response;
 use TinyBlocks\Http\Client\Transport;
 use TinyBlocks\Http\Exceptions\BaseUrlIsInvalid;
+use TinyBlocks\Http\Exceptions\BaseUrlIsNotHttps;
 use TinyBlocks\Http\Exceptions\HttpException;
 use TinyBlocks\Http\Internal\Client\BaseUrl;
 use TinyBlocks\Http\Internal\Client\RequestResolver;
@@ -31,10 +32,11 @@ final readonly class Http
     private function __construct(
         #[SensitiveParameter] string $baseUrl,
         private Transport $transport,
+        BaseUrlSchemes $baseUrlSchemes,
         ?Headers $defaultHeaders
     ) {
         $this->resolver = RequestResolver::withBaseUrl(
-            baseUrl: BaseUrl::from(value: $baseUrl),
+            baseUrl: BaseUrl::from(value: $baseUrl)->restrictedTo(schemes: $baseUrlSchemes),
             defaultHeaders: ($defaultHeaders ?? Headers::empty())
         );
     }
@@ -44,20 +46,28 @@ final readonly class Http
      *
      * <p>Explicit single-call alternative to the fluent builder returned by create(). The base
      * URL and transport are required. Default headers are optional and merged beneath the
-     * per-request headers on every request.</p>
+     * per-request headers on every request. The base URL may use http unless told otherwise.</p>
      *
      * @param string $baseUrl The absolute base URL prepended to every request path.
      * @param Transport $transport The transport that delivers resolved requests.
      * @param Headers|null $defaultHeaders The headers merged under every request, or null for none.
+     * @param BaseUrlSchemes $baseUrlSchemes The schemes accepted in the base URL, http and https by default.
      * @return Http A configured Http facade.
      * @throws BaseUrlIsInvalid If the base URL is not an accepted form.
+     * @throws BaseUrlIsNotHttps If only https is accepted and the base URL is empty or not https.
      */
     public static function with(
         #[SensitiveParameter] string $baseUrl,
         Transport $transport,
-        ?Headers $defaultHeaders = null
+        ?Headers $defaultHeaders = null,
+        BaseUrlSchemes $baseUrlSchemes = BaseUrlSchemes::HTTP_AND_HTTPS
     ): Http {
-        return new Http(baseUrl: $baseUrl, transport: $transport, defaultHeaders: $defaultHeaders);
+        return new Http(
+            baseUrl: $baseUrl,
+            transport: $transport,
+            baseUrlSchemes: $baseUrlSchemes,
+            defaultHeaders: $defaultHeaders
+        );
     }
 
     /**

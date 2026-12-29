@@ -12,6 +12,7 @@ use Test\TinyBlocks\Http\Models\Color;
 use Test\TinyBlocks\Http\Models\Reference;
 use Test\TinyBlocks\Http\Models\Status;
 use Throwable;
+use TinyBlocks\Http\BaseUrlSchemes;
 use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\Client\Response;
 use TinyBlocks\Http\Client\Transport;
@@ -19,6 +20,7 @@ use TinyBlocks\Http\Client\Transports\InMemoryTransport;
 use TinyBlocks\Http\Client\Transports\NetworkTransport;
 use TinyBlocks\Http\Code;
 use TinyBlocks\Http\Exceptions\BaseUrlIsInvalid;
+use TinyBlocks\Http\Exceptions\BaseUrlIsNotHttps;
 use TinyBlocks\Http\Exceptions\HttpNetworkFailed;
 use TinyBlocks\Http\Exceptions\HttpRequestFailed;
 use TinyBlocks\Http\Exceptions\HttpRequestInvalid;
@@ -202,6 +204,21 @@ final class HttpTest extends TestCase
         $http->send(request: Request::get(url: 'javascript:alert(1)'));
     }
 
+    #[DataProvider('baseUrlsThatAreNotHttps')]
+    public function testWithWhenOnlyHttpsAcceptedThenBaseUrlIsNotHttps(string $baseUrl, string $expected): void
+    {
+        /** @Given a transport */
+        $transport = InMemoryTransport::with(responses: []);
+
+        /** @Then an exception naming the base URL without its secrets is raised */
+        $template = 'Base URL <%s> is not https. An http:// or empty base URL is refused when only https is accepted.';
+        $this->expectException(BaseUrlIsNotHttps::class);
+        $this->expectExceptionMessage(sprintf($template, $expected));
+
+        /** @When an Http accepting https only is created with it */
+        Http::with(baseUrl: $baseUrl, transport: $transport, baseUrlSchemes: BaseUrlSchemes::HTTPS_ONLY);
+    }
+
     #[DataProvider('unusableBaseUrls')]
     public function testWithWhenBaseUrlCannotBeUsedThenBaseUrlIsInvalid(string $baseUrl, string $expected): void
     {
@@ -317,6 +334,25 @@ final class HttpTest extends TestCase
 
         /** @Then an Http instance is returned without throwing */
         self::assertInstanceOf(Http::class, $http);
+    }
+
+    public function testWithWhenOnlyHttpsAcceptedThenAcceptsAnHttpsBaseUrl(): void
+    {
+        /** @Given a transport that keeps the requests it receives */
+        $transport = InMemoryTransport::with(responses: [Response::with(code: Code::OK)]);
+
+        /** @And an Http accepting https only */
+        $http = Http::with(
+            baseUrl: 'https://api.example.com',
+            transport: $transport,
+            baseUrlSchemes: BaseUrlSchemes::HTTPS_ONLY
+        );
+
+        /** @When a request is sent */
+        $http->send(request: Request::get(url: '/v1/items'));
+
+        /** @Then the request leaves under the base URL */
+        self::assertSame('https://api.example.com/v1/items', $transport->lastReceivedRequest()?->url());
     }
 
     public function testSendWhenBaseUrlEmptyAndPathGoesUpThenUsesPathDirectly(): void
@@ -1218,6 +1254,16 @@ final class HttpTest extends TestCase
                 'Path "/users" and its parameters do not have the same names: userId.',
                 ['userId' => 'SECRET']
             ]
+        ];
+    }
+
+    public static function baseUrlsThatAreNotHttps(): array
+    {
+        return [
+            'http'                    => ['http://localhost:8080', 'http://localhost:8080'],
+            'empty'                   => ['', ''],
+            'http in capital letters' => ['HTTP://api.example.com', 'HTTP://api.example.com'],
+            'http with secrets'       => ['http://user:SECRET@api.test/v1?key=SECRET', 'http://api.test/v1']
         ];
     }
 

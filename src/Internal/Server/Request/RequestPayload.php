@@ -39,6 +39,14 @@ final readonly class RequestPayload
         return new RequestPayload(payload: JsonPayload::fromFields(fields: $formFields));
     }
 
+    public static function fromJson(ServerRequestInterface $request): RequestPayload
+    {
+        $isForm = FormEncoding::isNamedIn(line: $request->getHeaderLine(RequestPayload::CONTENT_TYPE));
+        $withoutFields = $isForm ? $request->withParsedBody(null) : $request;
+
+        return RequestPayload::from(request: $withoutFields->withoutHeader(RequestPayload::CONTENT_TYPE));
+    }
+
     public function toArray(): array
     {
         return $this->payload->toArray();

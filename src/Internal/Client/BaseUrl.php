@@ -48,6 +48,6 @@ final readonly class BaseUrl
 
     public function restrictedTo(BaseUrlSchemes $schemes): BaseUrl
     {
-        return $schemes->accepts(baseUrl: $this->value) ? $this : throw BaseUrlIsNotHttps::create();
+        return $schemes->accepts(baseUrl: $this->value) ? $this : throw BaseUrlIsNotHttps::for(url: $this->value);
     }
 }
