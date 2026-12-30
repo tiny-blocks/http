@@ -115,7 +115,7 @@ final class ForwardedTest extends TestCase
             ->withHeader('Forwarded', 'a="b')
             ->withAddedHeader('Forwarded', 'c";for=192.0.2.43');
 
-        /** @Then the lines are not joined and an exception is raised */
+        /** @Then the lines are not joined, and an exception is raised */
         $this->expectException(ForwardedIsInvalid::class);
         $this->expectExceptionMessage('Forwarded header is malformed.');
 

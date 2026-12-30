@@ -322,7 +322,7 @@ final readonly class Response
      * Returns the status as the Code to decide with, which every status has.
      *
      * <p>A status without a named Code case gives the code of its class, as RFC 9110 asks of a client: a 460 gives
-     * <code>BAD_REQUEST</code> and a 522 gives <code>INTERNAL_SERVER_ERROR</code>. A status outside 100 to 599 gives
+     * <code>BAD_REQUEST</code>, and a 522 gives <code>INTERNAL_SERVER_ERROR</code>. A status outside 100 to 599 gives
      * <code>INTERNAL_SERVER_ERROR</code>. The value of the code is then not the status received, which
      * <code>statusCode()</code> returns.</p>
      *

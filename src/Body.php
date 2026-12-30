@@ -42,7 +42,7 @@ final readonly class Body
      * Creates a Body from a PSR-7 response, decoding the JSON payload and degrading to empty on failure.
      *
      * <p>The body is materialized into a PHP string, so a byte ceiling bounds how much of the
-     * response is read. Crossing the ceiling raises {@see ResponseBodyTooLarge} and the payload
+     * response is read. Crossing the ceiling raises {@see ResponseBodyTooLarge}, and the payload
      * is never decoded. The ceiling defaults to 16 MiB when no value is supplied.</p>
      *
      * @param ResponseInterface $response The PSR-7 response whose body is decoded.
@@ -68,7 +68,7 @@ final readonly class Body
      *
      * <p>A body declared as <code>application/x-www-form-urlencoded</code> or <code>multipart/form-data</code>, and
      * that is not a JSON object or array, gives the fields the PSR-7 request already parsed. When it parsed none, a
-     * URL-encoded body is decoded from its raw content and a multipart one gives an empty Body.</p>
+     * URL-encoded body is decoded from its raw content, and a multipart one gives an empty Body.</p>
      *
      * @param ServerRequestInterface $request The incoming PSR-7 server request.
      * @return Body A Body carrying the decoded payload, or an empty Body when decoding fails or

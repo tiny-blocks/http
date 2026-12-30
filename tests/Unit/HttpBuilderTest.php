@@ -171,7 +171,7 @@ final class HttpBuilderTest extends TestCase
             ->withTransport(transport: $transport)
             ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY);
 
-        /** @When http is accepted again and a request is sent */
+        /** @When http is accepted again, and a request is sent */
         $builder
             ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTP_AND_HTTPS)
             ->build()
@@ -419,7 +419,7 @@ final class HttpBuilderTest extends TestCase
             ->withTransport(transport: $transport)
             ->withDefaultHeaders(headers: Headers::fromArray(entries: ['X-Trace-Id' => 'abc-123']));
 
-        /** @When the accepted schemes are given and a request is sent */
+        /** @When the accepted schemes are given, and a request is sent */
         $builder
             ->withBaseUrlSchemes(schemes: BaseUrlSchemes::HTTPS_ONLY)
             ->build()

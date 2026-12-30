@@ -707,7 +707,7 @@ final class ResponseTest extends TestCase
         /** @When the response is created without body */
         $actual = Response::noContent();
 
-        /** @Then the body is empty and the status is 204 */
+        /** @Then the body is empty, and the status is 204 */
         self::assertEmpty($actual->getBody()->__toString());
         self::assertSame(Code::NO_CONTENT->value, $actual->getStatusCode());
         self::assertTrue(Code::isSuccessCode(code: $actual->getStatusCode()));
@@ -862,7 +862,7 @@ final class ResponseTest extends TestCase
         /** @When a response is created with it */
         $response = Response::ok(body: $body);
 
-        /** @Then the invalid bytes are replaced and the rest is kept */
+        /** @Then the invalid bytes are replaced, and the rest is kept */
         self::assertSame($expected, (string)$response->getBody());
     }
 

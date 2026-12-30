@@ -39,7 +39,7 @@ interface Responses
     /**
      * Creates a response with the specified status code, body, and headers.
      *
-     * A 1xx, 204, 205 or 304 response cannot have content, so its body is left out and it gets no default media type.
+     * A 1xx, 204, 205 or 304 response cannot have content, so its body is left out, and it gets no default media type.
      *
      * @param mixed $body The body of the response.
      * @param Code $code The HTTP status code for the response.
