@@ -15,7 +15,7 @@ use SensitiveParameter;
  * inject additional response headers. A value that is neither a text nor a number, such as an object or null, is
  * rejected too. The message never carries the value, which can be a credential.
  */
-final class HeaderValueIsInvalid extends InvalidArgumentException implements HttpException
+final class HeaderValueIsInvalid extends InvalidArgumentException implements HttpFailure
 {
     private const string TYPE_TEMPLATE = 'Header value of type <%s> is invalid. Give a string, a number, or a list '
         . 'of them.';

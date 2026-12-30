@@ -10,7 +10,7 @@ use TinyBlocks\Http\Internal\ControlCharacters;
 /**
  * Raised when the path of a cookie carries a control character, a semicolon, or a comma.
  */
-final class CookiePathIsInvalid extends InvalidArgumentException implements HttpException
+final class CookiePathIsInvalid extends InvalidArgumentException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Cookie path <%s> is invalid. A path must not contain control characters, '
         . 'semicolons, or commas.';

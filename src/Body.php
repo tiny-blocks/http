@@ -6,6 +6,7 @@ namespace TinyBlocks\Http;
 
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use TinyBlocks\Http\Exceptions\RequestBodyIsIncomplete;
 use TinyBlocks\Http\Exceptions\ResponseBodyIsIncomplete;
 use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
 use TinyBlocks\Http\Exceptions\ResponseStreamIsClosed;
@@ -73,6 +74,7 @@ final readonly class Body
      * @param ServerRequestInterface $request The incoming PSR-7 server request.
      * @return Body A Body carrying the decoded payload, or an empty Body when decoding fails or
      *              the payload is not an array.
+     * @throws RequestBodyIsIncomplete If the stream of the request fails or is closed.
      */
     public static function fromServerRequest(ServerRequestInterface $request): Body
     {

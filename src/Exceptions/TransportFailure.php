@@ -7,7 +7,7 @@ namespace TinyBlocks\Http\Exceptions;
 use TinyBlocks\Http\Method;
 
 /**
- * Specialization of <code>HttpException</code> for the PSR-18 client failures a transport maps.
+ * Specialization of <code>HttpFailure</code> for the PSR-18 client failures a transport maps.
  *
  * Implementations carry the URL, HTTP method, and transport-level reason associated with the
  * failed request, allowing callers to inspect what was attempted and why without unwrapping
@@ -16,7 +16,7 @@ use TinyBlocks\Http\Method;
  * that carry the request through <code>getRequest()</code> instead, so a catch of this interface
  * alone does not reach them.
  */
-interface TransportFailure extends HttpException
+interface TransportFailure extends HttpFailure
 {
     /**
      * Returns the URL the failed request targeted.

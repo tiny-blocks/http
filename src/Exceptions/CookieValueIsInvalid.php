@@ -11,7 +11,7 @@ use InvalidArgumentException;
  *
  * <p>The message never carries the value, which can be a credential.</p>
  */
-final class CookieValueIsInvalid extends InvalidArgumentException implements HttpException
+final class CookieValueIsInvalid extends InvalidArgumentException implements HttpFailure
 {
     private const string REASON = 'Cookie value is invalid. A value must not contain control characters, '
         . 'whitespace, double quotes, commas, semicolons, or backslashes. Encode the value '

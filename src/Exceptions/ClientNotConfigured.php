@@ -9,7 +9,7 @@ use LogicException;
 /**
  * Raised when <code>RetryingClientBuilder::build()</code> is called without a PSR-18 client configured.
  */
-final class ClientNotConfigured extends LogicException implements HttpException
+final class ClientNotConfigured extends LogicException implements HttpFailure
 {
     private const string REASON = 'A client must be provided to build the RetryingClient.';
 

@@ -15,7 +15,7 @@ use TinyBlocks\Http\Internal\ControlCharacters;
  * highest one it knows of the same major, so <code>1.9</code> becomes <code>1.1</code>, and <code>2.0</code>
  * becomes <code>2</code>. Anything else is rejected, because an emitter writes the version into the status line.
  */
-final class ProtocolVersionIsUnsupported extends InvalidArgumentException implements HttpException
+final class ProtocolVersionIsUnsupported extends InvalidArgumentException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Protocol version <%s> is not supported. Supported versions are 1.0, '
         . '1.1, 2 and 3.';

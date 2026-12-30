@@ -13,7 +13,7 @@ use TinyBlocks\Http\Internal\RedactedText;
  * <p>The status and the headers had already arrived. The failure of the stream is preserved as the previous
  * throwable.</p>
  */
-final class ResponseBodyIsIncomplete extends RuntimeException implements HttpException
+final class ResponseBodyIsIncomplete extends RuntimeException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Response body could not be read to its end: %s';
 

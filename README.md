@@ -65,7 +65,7 @@
     + [Retries](#retries)
         - [RetryingClient](#retryingclient)
         - [withMaxAttempts](#withmaxattempts)
-        - [withIdempotentRequestsOnly](#withidempotentrequestsonly)
+        - [withNonIdempotentRequests](#withnonidempotentrequests)
         - [withBackoff](#withbackoff)
         - [withRetryAfter](#withretryafter)
         - [withListener](#withlistener)
@@ -298,6 +298,8 @@ can be read only once.
 $request->rawBody(); # {"amount":12.5}
 ```
 
+Raises `RequestBodyIsIncomplete`, as every method that reads the body does, when the stream fails or was closed.
+
 #### Forwarded
 
 Reads the `Forwarded` header of RFC 7239, which tells the address of the client when the application is behind a proxy.
@@ -466,7 +468,7 @@ $page->getHeaderLine('Content-Type'); # text/html; charset=utf-8
 Tells browsers and proxies how to keep the response.
 
 ```php
-$oneHour = ResponseCacheDirectives::maxAge(maxAgeInWholeSeconds: MaxAge::ONE_HOUR);
+$oneHour = ResponseCacheDirectives::maxAge(seconds: MaxAge::ONE_HOUR);
 $cacheControl = CacheControl::fromResponseDirectives(ResponseCacheDirectives::private(), $oneHour);
 Server\Response::ok(['id' => 42], $cacheControl)->getHeaderLine('Cache-Control'); # private, max-age=3600
 ```
@@ -478,7 +480,7 @@ Give a single directive to the response as it is, without `CacheControl`.
 
 | `ResponseCacheDirectives`           | Meaning                                                                    |
 |-------------------------------------|----------------------------------------------------------------------------|
-| `maxAge(...)`                       | The response is fresh for this time.                                       |
+| `maxAge(seconds:)`                  | The response is fresh for this time.                                       |
 | `sharedMaxAge(seconds:)`            | The same, only for shared caches, where it replaces `maxAge`.              |
 | `private()`                         | Only the browser of the user may keep it.                                  |
 | `public()`                          | Any cache may keep it.                                                     |
@@ -491,8 +493,6 @@ Give a single directive to the response as it is, without `CacheControl`.
 | `staleIfErrorFor(seconds:)`         | Once stale, it may still be used for this time when the server fails.      |
 | `staleWhileRevalidateFor(seconds:)` | Once stale, it may still be used for this time while a new one is fetched. |
 
-`staleIfError()` is deprecated, because caches may ignore the directive without its seconds.
-
 #### MaxAge
 
 Names the usual lifetimes, for [CacheControl](#cachecontrol) and [Cookie](#cookie-1). A number of seconds is accepted in
@@ -502,8 +502,8 @@ The cases are `ONE_MINUTE`, `FIVE_MINUTES`, `TEN_MINUTES`, `ONE_HOUR`, `ONE_DAY`
 `ONE_YEAR`.
 
 ```php
-MaxAge::ONE_WEEK->value;                                               # 604800
-ResponseCacheDirectives::maxAge(maxAgeInWholeSeconds: 90)->toString(); # max-age=90
+MaxAge::ONE_WEEK->value;                                  # 604800
+ResponseCacheDirectives::maxAge(seconds: 90)->toString(); # max-age=90
 ```
 
 #### Cookie
@@ -645,8 +645,7 @@ It does not cover redirects, which have their own [option](#httpsonly-and-withou
 
 Raises `BaseUrlIsNotHttps` from `build()` or `with()` when `HTTPS_ONLY` refuses the base URL. The message names the base
 URL without its user, password, query, and fragment. **The path is kept, so a secret in it is in the message.** To
-refuse an address of your own, raise it with `BaseUrlIsNotHttps::for(url: $url)`. `BaseUrlIsNotHttps::create()` names no
-base URL.
+refuse an address of your own, raise it with `BaseUrlIsNotHttps::for(url: $url)`.
 
 #### withDefaultHeaders
 
@@ -950,8 +949,8 @@ Returns the same response when its status is 200 to 299.
 $charge->orFail()->body()->get(key: 'id')->toString(); # ch_1
 ```
 
-Raises `HttpResponseUnsuccessful` for any other status. The exception has the status in `statusCode()` and `code()`, and
-the decoded body in `body()`.
+Raises `HttpResponseUnsuccessful` for any other status. The exception has the status in `statusCode()` and `code()`, the
+decoded body in `body()`, and the whole response in `response()`, for its headers and for a body that is not JSON.
 
 #### statusCode and code
 
@@ -964,9 +963,9 @@ $charge->code();       # Code::CREATED
 $charge->isSuccess();  # true
 ```
 
-`code` raises `StatusCodeIsUnnamed` for a status that the enum does not have, such as the `520` of some proxies. The
-other three accept any status, and so does `recognizedCode`, which gives the code of its class, here
-`Code::INTERNAL_SERVER_ERROR`. Decide with it, and log `statusCode`.
+For a status that the enum does not have, such as the `520` of some proxies, `code` gives the one of its class, here
+`Code::INTERNAL_SERVER_ERROR`, as [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110#section-15) asks. Decide with
+`code`, and log `statusCode`, which is always the status received.
 
 #### body and bodyOrFail
 
@@ -1064,7 +1063,7 @@ Raises `SynthesizedResponseHasNoRaw` for a response made with `with` or `withCon
 
 #### Handling failures
 
-Every exception that this library raises in `send`, and while a response is read, implements `HttpException`. Catch the
+Every exception that this library raises in `send`, and while a response is read, implements `HttpFailure`. Catch the
 specific ones first.
 
 ```php
@@ -1076,7 +1075,7 @@ use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\Client\Response;
 use TinyBlocks\Http\Client\Transports\InMemoryTransport;
 use TinyBlocks\Http\Code;
-use TinyBlocks\Http\Exceptions\HttpException;
+use TinyBlocks\Http\Exceptions\HttpFailure;
 use TinyBlocks\Http\Exceptions\HttpResponseUnsuccessful;
 use TinyBlocks\Http\Exceptions\TransportFailure;
 use TinyBlocks\Http\Http;
@@ -1092,7 +1091,7 @@ try {
 } catch (TransportFailure $exception) {
     # No complete answer arrived. A POST may still have been processed by the server.
     echo $exception->method()->value, ' ', $exception->reason();
-} catch (HttpException $exception) {
+} catch (HttpFailure $exception) {
     # Any other failure, such as an invalid path or a refused redirect.
     echo $exception->getMessage();
 }
@@ -1170,9 +1169,10 @@ The classes of this group are in `TinyBlocks\Http\Client\Resilience`.
 
 #### RetryingClient
 
-Decorates a PSR-18 client and sends a request again after a failure that may pass. **Every method is retried by default,
-`POST` and `PATCH` included.** A request that failed may already have been processed, so a retried `POST` can create a
-second charge. Use [withIdempotentRequestsOnly](#withidempotentrequestsonly) unless every request is safe to repeat.
+Decorates a PSR-18 client and sends a request again after a failure that may pass. **Only a request that is safe to
+repeat is retried:** a `GET`, `HEAD`, `PUT`, `DELETE`, `OPTIONS`, `TRACE`, or `QUERY`, and any request with an
+`Idempotency-Key` header, which the server must support. Any other is sent once, because a `POST` that failed may
+already have been processed, and a second one could create a second charge.
 
 ```php
 <?php
@@ -1190,7 +1190,6 @@ $retrying = RetryingClient::create()
     ->withClient(client: new Client(config: ['timeout' => 10, 'connect_timeout' => 5]))
     ->withRetryAfter(retryAfter: RetryAfter::upTo(seconds: 30))
     ->withMaxAttempts(maxAttempts: 3)
-    ->withIdempotentRequestsOnly()
     ->build();
 
 $http = Http::with(
@@ -1223,14 +1222,14 @@ Sets the number of attempts, the first one included, so 2 means one retry. It is
 $builder->withMaxAttempts(maxAttempts: 2)->build();
 ```
 
-#### withIdempotentRequestsOnly
+#### withNonIdempotentRequests
 
-Retries only the requests that are safe to repeat: `GET`, `HEAD`, `PUT`, `DELETE`, `OPTIONS`, `TRACE`, `QUERY`, and any
-request with an `Idempotency-Key` header, which the server must support. Any other is sent once. A client that is
-already built has the same method, which returns a copy.
+Retries every request, a `POST` or a `PATCH` without an `Idempotency-Key` header included. Use it only when the server
+does no harm by processing the same request twice. A client that is already built has the same method, which returns a
+copy.
 
 ```php
-$builder->withIdempotentRequestsOnly()->build();
+$builder->withNonIdempotentRequests()->build();
 ```
 
 #### withBackoff
@@ -1265,8 +1264,8 @@ $builder->withRetryAfter(retryAfter: Client\Resilience\RetryAfter::upTo(seconds:
 | Absent or unreadable                 | The one of the [backoff](#withbackoff). |
 
 To test a date, `RetryAfter::withClock` takes a `WallClock` of [tiny-blocks/time](https://github.com/tiny-blocks/time),
-or the `WallClock` of this group, which extends it. `delayFor` of the policy returns the wait for a PSR-7 response in
-microseconds, or null when the backoff is used, and `covers` tells whether its status is one of the two.
+such as its `FixedWallClock`. `delayFor` of the policy returns the wait for a PSR-7 response in microseconds, or null
+when the backoff is used, and `covers` tells whether its status is one of the two.
 
 Raises `RetryAfterMaximumIsNegative` from `upTo` when the maximum is negative.
 

@@ -23,13 +23,13 @@ use TinyBlocks\Time\SystemMonotonicClock;
  *
  * <p>Each call changes the builder itself and returns it, so start a new one for each client.</p>
  *
- * <p><strong>Every method is retried by default, POST and PATCH included.</strong> Ask for
- * {@see RetryingClientBuilder::withIdempotentRequestsOnly()} when a request applied twice does harm.</p>
+ * <p><strong>Only a request that is safe to repeat is retried.</strong> Ask for
+ * {@see RetryingClientBuilder::withNonIdempotentRequests()} to retry every request.</p>
  */
 final class RetryingClientBuilder
 {
     private ?MonotonicClock $clock = null;
-    private RetryScope $scope = RetryScope::ALL_REQUESTS;
+    private RetryScope $scope = RetryScope::IDEMPOTENT_REQUESTS;
     private ?ClientInterface $client = null;
     private ?Backoff $backoff = null;
     private ?Sleeper $sleeper = null;
@@ -62,7 +62,7 @@ final class RetryingClientBuilder
             retryAfter: $this->retryAfter
         );
 
-        return $this->scope === RetryScope::ALL_REQUESTS ? $retrying : $retrying->withIdempotentRequestsOnly();
+        return $this->scope->applyTo(client: $retrying);
     }
 
     /**
@@ -156,17 +156,16 @@ final class RetryingClientBuilder
     }
 
     /**
-     * Keeps the retries to the requests that are safe to repeat and returns the builder.
+     * Also retries the requests that are not safe to repeat and returns the builder.
      *
-     * <p>They are the ones whose method is idempotent (GET, HEAD, PUT, QUERY, DELETE, OPTIONS and TRACE) and the ones
-     * carrying an <code>Idempotency-Key</code> header. Any other request, such as a POST without the header, is
-     * sent once.</p>
+     * <p>They are the ones such as a POST or a PATCH without an <code>Idempotency-Key</code> header. The server may
+     * apply one of them more than once.</p>
      *
      * @return RetryingClientBuilder The builder instance for fluent configuration.
      */
-    public function withIdempotentRequestsOnly(): RetryingClientBuilder
+    public function withNonIdempotentRequests(): RetryingClientBuilder
     {
-        $this->scope = RetryScope::IDEMPOTENT_REQUESTS;
+        $this->scope = RetryScope::ALL_REQUESTS;
         return $this;
     }
 }

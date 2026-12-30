@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Client;
 
-use TinyBlocks\Http\Exceptions\HttpException;
+use TinyBlocks\Http\Exceptions\HttpFailure;
 
 /**
  * Port abstracting outbound HTTP dispatch, decoupling Http from any concrete delivery mechanism.
@@ -20,11 +20,11 @@ interface Transport
      *
      * The request received here is expected to be fully resolved by the caller (absolute URL with
      * query embedded, default headers already merged).
-     * Transport implementations must translate transport-level failures into HttpException.
+     * Transport implementations must translate transport-level failures into HttpFailure.
      *
      * @param Request $request The fully resolved outbound request.
      * @return Response The response produced by the transport.
-     * @throws HttpException When the transport fails.
+     * @throws HttpFailure When the transport fails.
      */
     public function send(Request $request): Response;
 }

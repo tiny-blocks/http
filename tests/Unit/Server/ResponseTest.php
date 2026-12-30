@@ -32,7 +32,7 @@ use TinyBlocks\Http\Charset;
 use TinyBlocks\Http\Code;
 use TinyBlocks\Http\ContentType;
 use TinyBlocks\Http\Exceptions\BodyTypeIsUnsupported;
-use TinyBlocks\Http\Exceptions\HttpException;
+use TinyBlocks\Http\Exceptions\HttpFailure;
 use TinyBlocks\Http\Exceptions\ResponseBodyIsNotEncodable;
 use TinyBlocks\Http\Exceptions\StatusCodeIsOutOfRange;
 use TinyBlocks\Http\Link;
@@ -339,6 +339,22 @@ final class ResponseTest extends TestCase
         self::assertSame($response->getHeaders(), $updated->getHeaders());
     }
 
+    #[DataProvider('readingsOfAClosedStream')]
+    public function testGetBodyWhenClosedThenTheFailureIsAnHttpFailure(Closure $reading): void
+    {
+        /** @Given the stream of a response */
+        $stream = Response::ok(body: ['id' => 1])->getBody();
+
+        /** @And the stream is closed */
+        $stream->close();
+
+        /** @Then the failure is one of the library */
+        $this->expectException(HttpFailure::class);
+
+        /** @When the stream is used */
+        $reading($stream);
+    }
+
     public function testGetBodyWhenSeekedToOffsetThenTellMatchesOffset(): void
     {
         /** @Given a response with a body */
@@ -413,22 +429,6 @@ final class ResponseTest extends TestCase
 
         /** @And no media type is announced */
         self::assertSame([], $response->getHeaders());
-    }
-
-    #[DataProvider('readingsOfAClosedStream')]
-    public function testGetBodyWhenClosedThenTheFailureIsAnHttpException(Closure $reading): void
-    {
-        /** @Given the stream of a response */
-        $stream = Response::ok(body: ['id' => 1])->getBody();
-
-        /** @And the stream is closed */
-        $stream->close();
-
-        /** @Then the failure is one of the library */
-        $this->expectException(HttpException::class);
-
-        /** @When the stream is used */
-        $reading($stream);
     }
 
     public function testGetBodyWhenClosedThenWriteRaisesNonWritableError(): void

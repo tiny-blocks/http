@@ -15,7 +15,7 @@ use SensitiveParameter;
  * separator in the rendered header). The version token must not contain control characters. The message never
  * carries the token.
  */
-final class UserAgentValueIsInvalid extends InvalidArgumentException implements HttpException
+final class UserAgentValueIsInvalid extends InvalidArgumentException implements HttpFailure
 {
     private const string REASON = 'User-Agent token is invalid. Tokens must not contain control '
         . 'characters (0x00-0x1F, 0x7F). The product token also must not contain a forward slash.';

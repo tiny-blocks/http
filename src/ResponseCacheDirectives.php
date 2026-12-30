@@ -24,16 +24,16 @@ final readonly class ResponseCacheDirectives implements Headerable
     /**
      * Builds a ResponseCacheDirectives with the <code>max-age</code> directive.
      *
-     * @param int|MaxAge $maxAgeInWholeSeconds The maximum time a response may be cached, in whole seconds or
-     *                                         as a named MaxAge lifetime.
+     * @param int|MaxAge $seconds The maximum time a response may be cached, in whole seconds or as a named MaxAge
+     *                            lifetime.
      * @return ResponseCacheDirectives A directive instructing caches to store the response for at most the given
      *                                 number of seconds.
      */
-    public static function maxAge(int|MaxAge $maxAgeInWholeSeconds): ResponseCacheDirectives
+    public static function maxAge(int|MaxAge $seconds): ResponseCacheDirectives
     {
-        $seconds = MaxAgeSeconds::of(maxAge: $maxAgeInWholeSeconds);
+        $period = MaxAgeSeconds::of(maxAge: $seconds);
 
-        return new ResponseCacheDirectives(value: Directives::MAX_AGE->withSeconds(seconds: $seconds));
+        return new ResponseCacheDirectives(value: Directives::MAX_AGE->withSeconds(seconds: $period));
     }
 
     /**
@@ -124,17 +124,6 @@ final readonly class ResponseCacheDirectives implements Headerable
         $period = MaxAgeSeconds::of(maxAge: $seconds);
 
         return new ResponseCacheDirectives(value: Directives::SHARED_MAX_AGE->withSeconds(seconds: $period));
-    }
-
-    /**
-     * Builds a ResponseCacheDirectives with the <code>stale-if-error</code> directive without its seconds.
-     *
-     * @return ResponseCacheDirectives A directive that caches may ignore, because it is incomplete.
-     * @deprecated RFC 5861 requires the number of seconds. Use {@see ResponseCacheDirectives::staleIfErrorFor()}.
-     */
-    public static function staleIfError(): ResponseCacheDirectives
-    {
-        return new ResponseCacheDirectives(value: Directives::STALE_IF_ERROR->toHeaderValue());
     }
 
     /**

@@ -16,7 +16,7 @@ use TinyBlocks\Http\Internal\RedactedUrl;
  * response redirected once more, as it was sent, whatever its method. The message names its URL without the user
  * info and the query.</p>
  */
-final class RedirectLimitExceeded extends RuntimeException implements HttpException, RequestExceptionInterface
+final class RedirectLimitExceeded extends RuntimeException implements HttpFailure, RequestExceptionInterface
 {
     private const string REASON_TEMPLATE = 'Redirect limit of %d hops exceeded at "%s".';
 

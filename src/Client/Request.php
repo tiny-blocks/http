@@ -76,14 +76,10 @@ final readonly class Request
      */
     public static function get(string $url, ?Headers $headers = null, ?array $queryParameters = null): Request
     {
-        return new Request(
-            url: $url,
-            body: null,
+        return Request::for(
             method: Method::GET,
-            dropped: DroppedHeaders::none(),
-            headers: ($headers ?? Headers::empty()),
-            bodyEncoding: BodyEncoding::JSON,
-            pathParameters: null,
+            url: $url,
+            headers: $headers,
             queryParameters: $queryParameters
         );
     }
@@ -103,14 +99,11 @@ final readonly class Request
         ?Headers $headers = null,
         ?array $queryParameters = null
     ): Request {
-        return new Request(
+        return Request::for(
+            method: Method::PUT,
             url: $url,
             body: $body,
-            method: Method::PUT,
-            dropped: DroppedHeaders::none(),
-            headers: ($headers ?? Headers::empty()),
-            bodyEncoding: BodyEncoding::JSON,
-            pathParameters: null,
+            headers: $headers,
             queryParameters: $queryParameters
         );
     }
@@ -125,14 +118,10 @@ final readonly class Request
      */
     public static function head(string $url, ?Headers $headers = null, ?array $queryParameters = null): Request
     {
-        return new Request(
-            url: $url,
-            body: null,
+        return Request::for(
             method: Method::HEAD,
-            dropped: DroppedHeaders::none(),
-            headers: ($headers ?? Headers::empty()),
-            bodyEncoding: BodyEncoding::JSON,
-            pathParameters: null,
+            url: $url,
+            headers: $headers,
             queryParameters: $queryParameters
         );
     }
@@ -152,14 +141,11 @@ final readonly class Request
         ?Headers $headers = null,
         ?array $queryParameters = null
     ): Request {
-        return new Request(
+        return Request::for(
+            method: Method::POST,
             url: $url,
             body: $body,
-            method: Method::POST,
-            dropped: DroppedHeaders::none(),
-            headers: ($headers ?? Headers::empty()),
-            bodyEncoding: BodyEncoding::JSON,
-            pathParameters: null,
+            headers: $headers,
             queryParameters: $queryParameters
         );
     }
@@ -179,14 +165,11 @@ final readonly class Request
         ?Headers $headers = null,
         ?array $queryParameters = null
     ): Request {
-        return new Request(
+        return Request::for(
+            method: Method::PATCH,
             url: $url,
             body: $body,
-            method: Method::PATCH,
-            dropped: DroppedHeaders::none(),
-            headers: ($headers ?? Headers::empty()),
-            bodyEncoding: BodyEncoding::JSON,
-            pathParameters: null,
+            headers: $headers,
             queryParameters: $queryParameters
         );
     }
@@ -201,14 +184,10 @@ final readonly class Request
      */
     public static function delete(string $url, ?Headers $headers = null, ?array $queryParameters = null): Request
     {
-        return new Request(
-            url: $url,
-            body: null,
+        return Request::for(
             method: Method::DELETE,
-            dropped: DroppedHeaders::none(),
-            headers: ($headers ?? Headers::empty()),
-            bodyEncoding: BodyEncoding::JSON,
-            pathParameters: null,
+            url: $url,
+            headers: $headers,
             queryParameters: $queryParameters
         );
     }

@@ -116,7 +116,7 @@ final readonly class CookieAttributes
         $attributes = [...$this->attributes, 'SameSite' => sprintf($template, $sameSite->value)];
 
         return new CookieAttributes(
-            attributes: $sameSite === SameSite::NONE ? [...$attributes, 'Secure' => 'Secure'] : $attributes
+            attributes: $sameSite->requiresSecure() ? [...$attributes, 'Secure' => 'Secure'] : $attributes
         );
     }
 }

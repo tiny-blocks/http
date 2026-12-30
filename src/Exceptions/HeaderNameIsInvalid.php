@@ -14,7 +14,7 @@ use TinyBlocks\Http\Internal\ControlCharacters;
  * that are not delimiters. Names containing control characters, whitespace, colons, or other
  * separator characters are rejected.
  */
-final class HeaderNameIsInvalid extends InvalidArgumentException implements HttpException
+final class HeaderNameIsInvalid extends InvalidArgumentException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Header name <%s> is invalid. Names must match the RFC 9110 token '
         . 'production: non-empty, no control characters, no whitespace, no separator characters.';

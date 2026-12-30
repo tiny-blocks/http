@@ -18,7 +18,7 @@ final class MaxAgeTest extends TestCase
         $seconds = 90;
 
         /** @When building the max-age directive from it */
-        $directive = ResponseCacheDirectives::maxAge(maxAgeInWholeSeconds: $seconds);
+        $directive = ResponseCacheDirectives::maxAge(seconds: $seconds);
 
         /** @Then the directive carries those seconds */
         self::assertSame('max-age=90', $directive->toString());
@@ -30,7 +30,7 @@ final class MaxAgeTest extends TestCase
         /** @Given a named lifetime bound by the data provider */
 
         /** @When building the max-age directive from it */
-        $directive = ResponseCacheDirectives::maxAge(maxAgeInWholeSeconds: $maxAge);
+        $directive = ResponseCacheDirectives::maxAge(seconds: $maxAge);
 
         /** @Then the directive carries the seconds of that lifetime */
         self::assertSame($expected, $directive->toString());

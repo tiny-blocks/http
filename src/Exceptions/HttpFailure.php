@@ -13,6 +13,6 @@ use Throwable;
  * of whether it stems from configuration, request resolution, transport dispatch, or library
  * invariant violations.
  */
-interface HttpException extends Throwable
+interface HttpFailure extends Throwable
 {
 }

@@ -6,7 +6,8 @@ namespace TinyBlocks\Http\Internal\Stream;
 
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
-use TinyBlocks\Http\Exceptions\HttpException;
+use TinyBlocks\Http\Exceptions\HttpFailure;
+use TinyBlocks\Http\Exceptions\RequestBodyIsIncomplete;
 use TinyBlocks\Http\Exceptions\ResponseBodyIsIncomplete;
 use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
 use TinyBlocks\Http\Exceptions\ResponseStreamIsClosed;
@@ -44,7 +45,7 @@ final readonly class StreamContent
         } catch (RuntimeException $exception) {
             throw match (true) {
                 !$this->stream->isReadable()        => ResponseStreamIsClosed::create(),
-                $exception instanceof HttpException => $exception,
+                $exception instanceof HttpFailure => $exception,
                 default                             => ResponseBodyIsIncomplete::from(exception: $exception)
             };
         }
@@ -54,9 +55,13 @@ final readonly class StreamContent
 
     public function whole(): string
     {
-        $this->rewind();
-        $content = $this->stream->getContents();
-        $this->rewind();
+        try {
+            $this->rewind();
+            $content = $this->stream->getContents();
+            $this->rewind();
+        } catch (RuntimeException $exception) {
+            throw RequestBodyIsIncomplete::from(exception: $exception);
+        }
 
         return $content;
     }

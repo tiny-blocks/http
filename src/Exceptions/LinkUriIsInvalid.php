@@ -14,7 +14,7 @@ use TinyBlocks\Http\Internal\RedactedUrl;
  * A link URI must be non-empty and free of carriage return, line feed, and the angle brackets
  * that delimit the link target. Such characters would break the Link header field.
  */
-final class LinkUriIsInvalid extends InvalidArgumentException implements HttpException
+final class LinkUriIsInvalid extends InvalidArgumentException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Link URI <%s> is invalid. A link URI must be non-empty and free of CR, '
         . 'LF, and angle brackets that would break the RFC 8288 link target.';

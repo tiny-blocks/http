@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Client\Resilience;
 
-use TinyBlocks\Time\Exceptions\InvalidInstant;
 use TinyBlocks\Time\Instant;
 
 final readonly class HttpDate
@@ -56,10 +55,8 @@ final readonly class HttpDate
             $this->parts['time']
         );
 
-        try {
-            return (Instant::fromString(value: $dateTime)->toUnixSeconds() - $now->toUnixSeconds());
-        } catch (InvalidInstant) {
-            return null;
-        }
+        $instant = Instant::tryFromString(value: $dateTime);
+
+        return is_null($instant) ? null : ($instant->toUnixSeconds() - $now->toUnixSeconds());
     }
 }

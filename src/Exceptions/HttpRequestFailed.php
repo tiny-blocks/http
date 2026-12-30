@@ -9,8 +9,7 @@ use RuntimeException;
 use SensitiveParameter;
 use Throwable;
 use TinyBlocks\Http\Client\Request;
-use TinyBlocks\Http\Internal\RedactedText;
-use TinyBlocks\Http\Internal\RedactedUrl;
+use TinyBlocks\Http\Internal\Client\FailedRequest;
 use TinyBlocks\Http\Method;
 
 /**
@@ -23,19 +22,11 @@ final class HttpRequestFailed extends RuntimeException implements TransportFailu
 {
     private const string REASON_TEMPLATE = 'PSR-18 client failed for %s %s: %s';
 
-    private readonly string $reason;
-
-    private function __construct(
-        #[SensitiveParameter] private readonly string $url,
-        private readonly Method $method,
-        #[SensitiveParameter] string $reason,
-        ?Throwable $previous = null
-    ) {
+    private function __construct(private readonly FailedRequest $failed, ?Throwable $previous)
+    {
         $template = HttpRequestFailed::REASON_TEMPLATE;
-        $target = RedactedUrl::from(url: $url)->toString();
-        $this->reason = RedactedText::from(text: $reason)->toString();
 
-        parent::__construct(message: sprintf($template, $method->value, $target, $this->reason), previous: $previous);
+        parent::__construct(message: $failed->describedBy(template: $template), previous: $previous);
     }
 
     /**
@@ -53,7 +44,10 @@ final class HttpRequestFailed extends RuntimeException implements TransportFailu
         #[SensitiveParameter] string $reason,
         ?Throwable $previous = null
     ): HttpRequestFailed {
-        return new HttpRequestFailed(url: $url, method: $method, reason: $reason, previous: $previous);
+        return new HttpRequestFailed(
+            failed: FailedRequest::from(url: $url, method: $method, reason: $reason),
+            previous: $previous
+        );
     }
 
     /**
@@ -77,16 +71,16 @@ final class HttpRequestFailed extends RuntimeException implements TransportFailu
 
     public function url(): string
     {
-        return $this->url;
+        return $this->failed->url;
     }
 
     public function method(): Method
     {
-        return $this->method;
+        return $this->failed->method;
     }
 
     public function reason(): string
     {
-        return $this->reason;
+        return $this->failed->reason;
     }
 }

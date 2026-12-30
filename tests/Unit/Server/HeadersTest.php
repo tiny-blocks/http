@@ -555,11 +555,10 @@ final class HeadersTest extends TestCase
     {
         /** @Given a Cache-Control header with multiple directives */
         $cacheControl = CacheControl::fromResponseDirectives(
-            ResponseCacheDirectives::maxAge(maxAgeInWholeSeconds: 10000),
+            ResponseCacheDirectives::maxAge(seconds: 10000),
             ResponseCacheDirectives::noCache(),
             ResponseCacheDirectives::noStore(),
             ResponseCacheDirectives::noTransform(),
-            ResponseCacheDirectives::staleIfError(),
             ResponseCacheDirectives::mustRevalidate(),
             ResponseCacheDirectives::proxyRevalidate(),
             ResponseCacheDirectives::staleIfErrorFor(seconds: 1200)
@@ -572,7 +571,7 @@ final class HeadersTest extends TestCase
         self::assertTrue($actual->hasHeader('Cache-Control'));
 
         /** @And the Cache-Control header lists every directive */
-        $expected = 'max-age=10000, no-cache, no-store, no-transform, stale-if-error, '
+        $expected = 'max-age=10000, no-cache, no-store, no-transform, '
             . 'must-revalidate, proxy-revalidate, stale-if-error=1200';
 
         self::assertSame($expected, $actual->getHeaderLine('Cache-Control'));
@@ -674,7 +673,7 @@ final class HeadersTest extends TestCase
                 'stale-while-revalidate=30'
             ],
             'max-age already over'      => [
-                static fn(): ResponseCacheDirectives => ResponseCacheDirectives::maxAge(maxAgeInWholeSeconds: -1),
+                static fn(): ResponseCacheDirectives => ResponseCacheDirectives::maxAge(seconds: -1),
                 'max-age=0'
             ],
             'stale-if-error in no time' => [

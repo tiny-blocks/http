@@ -17,7 +17,7 @@ use TinyBlocks\Http\Internal\RedactedUrl;
  * and URLs carrying control characters or a fragment are rejected. A fragment is never sent to a server,
  * so the path of a request added after it would be lost.
  */
-final class BaseUrlIsInvalid extends InvalidArgumentException implements HttpException
+final class BaseUrlIsInvalid extends InvalidArgumentException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Base URL <%s> is invalid. Only an empty string and an http:// or '
         . 'https:// URL with a valid host and port and no fragment are accepted.';

@@ -18,7 +18,7 @@ use TinyBlocks\Http\Internal\RedactedUrl;
  * base URL. Also triggered by path parameters that are empty, <code>.</code> or <code>..</code>, or whose names
  * are not the ones of the placeholders. Raised by the request resolver before the transport is invoked.
  */
-final class MalformedPath extends RuntimeException implements HttpException
+final class MalformedPath extends RuntimeException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Path "%s" is malformed and cannot be composed safely against a base URL.';
 

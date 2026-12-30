@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TinyBlocks\Http\Internal\Client\Resilience;
 
 use Psr\Http\Message\RequestInterface;
+use TinyBlocks\Http\Client\Resilience\RetryingClient;
 use TinyBlocks\Http\Method;
 
 enum RetryScope: string
@@ -19,5 +20,13 @@ enum RetryScope: string
         return $this === self::ALL_REQUESTS
             || (Method::tryFrom($request->getMethod())?->isIdempotent() ?? false)
             || $request->getHeaderLine(self::IDEMPOTENCY_KEY) !== '';
+    }
+
+    public function applyTo(RetryingClient $client): RetryingClient
+    {
+        return match ($this) {
+            self::ALL_REQUESTS        => $client->withNonIdempotentRequests(),
+            self::IDEMPOTENT_REQUESTS => $client
+        };
     }
 }

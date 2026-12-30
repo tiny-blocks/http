@@ -10,7 +10,7 @@ use TinyBlocks\Http\Internal\ControlCharacters;
 /**
  * Raised when the domain of a cookie carries a character that is not allowed in a domain.
  */
-final class CookieDomainIsInvalid extends InvalidArgumentException implements HttpException
+final class CookieDomainIsInvalid extends InvalidArgumentException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Cookie domain <%s> is invalid. A domain must not contain control '
         . 'characters, whitespace, semicolons, commas, double quotes, or backslashes.';

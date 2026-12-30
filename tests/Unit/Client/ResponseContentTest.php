@@ -489,7 +489,7 @@ final class ResponseContentTest extends TestCase
         self::assertSame('{"fee":{"cents":5}}', $content);
     }
 
-    public function testContentWhenTheStreamRaisesAnHttpExceptionThenItIsNotReplaced(): void
+    public function testContentWhenTheStreamRaisesAnHttpFailureThenItIsNotReplaced(): void
     {
         /** @Given a failure that is already an exception of the library */
         $failure = HttpNetworkFailed::from(url: 'https://a.b', method: Method::GET, reason: 'connection reset');

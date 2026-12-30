@@ -14,7 +14,7 @@ use InvalidArgumentException;
  * a value object that declares no JSON of its own) is rejected to prevent unintentional leakage of object
  * internals as JSON. A resource, such as an open file, has no JSON.
  */
-final class BodyTypeIsUnsupported extends InvalidArgumentException implements HttpException
+final class BodyTypeIsUnsupported extends InvalidArgumentException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Response body type <%s> is not supported. Use a Serializable, '
         . 'JsonSerializable, BackedEnum, UnitEnum, scalar, array, or null.';

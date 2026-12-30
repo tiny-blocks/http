@@ -22,10 +22,11 @@ use TinyBlocks\Time\MonotonicClock;
  * Any other failure raised by the decorated client propagates immediately. When the attempts
  * are exhausted, the last response is returned or the last failure is rethrown.</p>
  *
- * <p><strong>Every method is retried by default, POST and PATCH included.</strong> A failed attempt may
- * still have reached the server, so a retried POST can be applied twice. Keep the retries to the requests
- * that are safe to repeat with {@see RetryingClient::withIdempotentRequestsOnly()}, or send an
- * <code>Idempotency-Key</code> header the server honors.</p>
+ * <p><strong>Only a request that is safe to repeat is retried.</strong> A failed attempt may still have reached the
+ * server, so a retried POST could be applied twice. A request is safe to repeat when its method is idempotent
+ * (GET, HEAD, PUT, QUERY, DELETE, OPTIONS and TRACE), or when it carries an <code>Idempotency-Key</code>
+ * header, which the server must honor. Any other is sent once, unless
+ * {@see RetryingClient::withNonIdempotentRequests()} is asked for.</p>
  *
  * <p>The body is rewound before each new attempt. A request whose body cannot be rewound is sent once.</p>
  *
@@ -55,7 +56,7 @@ final readonly class RetryingClient implements ClientInterface
     ) {
         $this->loop = new RetryLoop(
             clock: $clock,
-            scope: RetryScope::ALL_REQUESTS,
+            scope: RetryScope::IDEMPOTENT_REQUESTS,
             backoff: $backoff,
             sleeper: $sleeper,
             dispatch: new AttemptDispatch(client: $client, retryAfter: $retryAfter),
@@ -84,15 +85,15 @@ final readonly class RetryingClient implements ClientInterface
     }
 
     /**
-     * Returns a copy of the RetryingClient that retries only the requests that are safe to repeat.
+     * Returns a copy of the RetryingClient that also retries the requests that are not safe to repeat.
      *
-     * <p>They are the ones whose method is idempotent (GET, HEAD, PUT, QUERY, DELETE, OPTIONS and TRACE) and the ones
-     * carrying an <code>Idempotency-Key</code> header. Any other request is sent once.</p>
+     * <p>They are the ones such as a POST or a PATCH without an <code>Idempotency-Key</code> header. The server may
+     * apply one of them more than once.</p>
      *
-     * @return RetryingClient A new instance sending every other request a single time.
+     * @return RetryingClient A new instance retrying every request.
      */
-    public function withIdempotentRequestsOnly(): RetryingClient
+    public function withNonIdempotentRequests(): RetryingClient
     {
-        return clone($this, ['loop' => $this->loop->within(scope: RetryScope::IDEMPOTENT_REQUESTS)]);
+        return clone($this, ['loop' => $this->loop->within(scope: RetryScope::ALL_REQUESTS)]);
     }
 }

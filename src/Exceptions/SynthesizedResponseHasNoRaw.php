@@ -13,7 +13,7 @@ use LogicException;
  * Synthesized responses exist only for in-process scenarios (tests, in-memory transports) and have
  * no backing PSR-7 message to expose.
  */
-final class SynthesizedResponseHasNoRaw extends LogicException implements HttpException
+final class SynthesizedResponseHasNoRaw extends LogicException implements HttpFailure
 {
     private const string REASON = 'Response was synthesized via Response::with(...) or Response::withContent(...) '
         . 'and has no underlying PSR-7 raw response.';

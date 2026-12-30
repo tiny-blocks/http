@@ -5,13 +5,14 @@ declare(strict_types=1);
 namespace TinyBlocks\Http\Exceptions;
 
 use JsonException;
+use RuntimeException;
 
 /**
  * Raised when the body of an outbound request cannot be encoded as JSON, such as one carrying INF or NAN.
  *
- * <p>A <code>JsonException</code> too, carrying the code and the text of the failure of the encoder.</p>
+ * <p>The failure of the encoder is preserved as the previous throwable.</p>
  */
-final class RequestBodyIsNotEncodable extends JsonException implements HttpException
+final class RequestBodyIsNotEncodable extends RuntimeException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Request body cannot be encoded as JSON: %s.';
 
@@ -19,11 +20,7 @@ final class RequestBodyIsNotEncodable extends JsonException implements HttpExcep
     {
         $template = RequestBodyIsNotEncodable::REASON_TEMPLATE;
 
-        parent::__construct(
-            message: sprintf($template, $previous->getMessage()),
-            code: $previous->getCode(),
-            previous: $previous
-        );
+        parent::__construct(message: sprintf($template, $previous->getMessage()), previous: $previous);
     }
 
     /**

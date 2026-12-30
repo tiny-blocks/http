@@ -11,7 +11,7 @@ use LogicException;
  *
  * Always indicates a programmer error. The test or scenario consumed more responses than were preloaded.
  */
-final class NoMoreResponses extends LogicException implements HttpException
+final class NoMoreResponses extends LogicException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'InMemoryTransport has no response queued at index %d.';
 
