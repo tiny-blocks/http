@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Test\TinyBlocks\Http\Drivers\Laminas;
+namespace Test\TinyBlocks\Http\Integration\Drivers\Slim;
 
 use DateTimeInterface;
-use Laminas\HttpHandlerRunner\Emitter\SapiEmitter;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\TestCase;
-use Test\TinyBlocks\Http\Drivers\Endpoint;
-use Test\TinyBlocks\Http\Drivers\Middleware;
+use Slim\ResponseEmitter;
+use Test\TinyBlocks\Http\Integration\Drivers\Endpoint;
+use Test\TinyBlocks\Http\Integration\Drivers\Middleware;
 use TinyBlocks\Http\CacheControl;
 use TinyBlocks\Http\Charset;
 use TinyBlocks\Http\Code;
@@ -17,18 +17,18 @@ use TinyBlocks\Http\ContentType;
 use TinyBlocks\Http\ResponseCacheDirectives;
 use TinyBlocks\Http\Server\Response;
 
-final class LaminasTest extends TestCase
+final class SlimTest extends TestCase
 {
-    private SapiEmitter $emitter;
+    private ResponseEmitter $emitter;
     private Middleware $middleware;
 
     protected function setUp(): void
     {
-        $this->emitter = new SapiEmitter();
+        $this->emitter = new ResponseEmitter();
         $this->middleware = new Middleware();
     }
 
-    public function testEmitWhenLaminasEmitterUsedThenWritesBodyToOutputBuffer(): void
+    public function testEmitWhenSlimEmitterUsedThenWritesBodyToOutputBuffer(): void
     {
         /** @Given a response with Content-Type, Cache-Control, and a custom header */
         $response = Response::ok(
@@ -49,7 +49,7 @@ final class LaminasTest extends TestCase
         self::assertSame('123456', $response->getHeaderLine('X-Request-ID'));
     }
 
-    public function testProcessWhenLaminasMiddlewareInvokedThenReturnsConfiguredResponse(): void
+    public function testProcessWhenSlimMiddlewareInvokedThenReturnsConfiguredResponse(): void
     {
         /** @Given a valid request */
         $request = new ServerRequest(method: 'GET', uri: 'https://api.example.com/');

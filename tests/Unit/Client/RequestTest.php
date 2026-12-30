@@ -381,7 +381,7 @@ final class RequestTest extends TestCase
         /** @When replacing using a different casing */
         $updated = $request->withHeader(name: 'content-type', value: 'text/plain');
 
-        /** @Then only one Content-Type entry exists and it carries the new value */
+        /** @Then only one Content-Type entry exists, and it carries the new value */
         self::assertSame('text/plain', $updated->headers()->get('Content-Type'));
         self::assertCount(1, $updated->headers()->toArray());
     }

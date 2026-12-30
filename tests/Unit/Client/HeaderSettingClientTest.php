@@ -153,7 +153,7 @@ final class HeaderSettingClientTest extends TestCase
         /** @When a request is sent */
         $client->sendRequest(new Request('GET', 'https://service.test/ping'));
 
-        /** @Then the empty header is omitted and the following one is still set */
+        /** @Then the empty header is omitted, and the following one is still set */
         $sentRequest = $network->requestAt(index: 0);
         self::assertFalse($sentRequest->hasHeader('Correlation-Id'));
         self::assertSame('token-xyz', $sentRequest->getHeaderLine('X-Service-Token'));
@@ -199,7 +199,7 @@ final class HeaderSettingClientTest extends TestCase
             new Request('GET', 'https://service.test/ping', ['Accept' => 'application/json'])
         );
 
-        /** @Then both resolved headers are set and the unrelated one is preserved */
+        /** @Then both resolved headers are set, and the unrelated one is preserved */
         $sentRequest = $network->requestAt(index: 0);
         self::assertSame('token-abc', $sentRequest->getHeaderLine('X-Service-Token'));
         self::assertSame('corr-999', $sentRequest->getHeaderLine('Correlation-Id'));

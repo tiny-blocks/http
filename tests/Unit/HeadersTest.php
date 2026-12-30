@@ -35,7 +35,7 @@ final class HeadersTest extends TestCase
         /** @When adding a header with a name not already present */
         $updated = $headers->with(name: 'X-Trace-Id', value: 'abc-123');
 
-        /** @Then the new header is appended and the original is preserved */
+        /** @Then the new header is appended, and the original is preserved */
         self::assertSame('application/json', $updated->get('Accept'));
         self::assertSame('abc-123', $updated->get('X-Trace-Id'));
 
@@ -284,7 +284,7 @@ final class HeadersTest extends TestCase
         /** @When replacing using a different casing */
         $updated = $headers->with(name: 'content-type', value: 'text/plain');
 
-        /** @Then only one Content-Type entry exists and it carries the new value */
+        /** @Then only one Content-Type entry exists, and it carries the new value */
         self::assertSame('text/plain', $updated->get('Content-Type'));
         self::assertCount(1, $updated->toArray());
     }
@@ -450,7 +450,7 @@ final class HeadersTest extends TestCase
         /** @When replacing using an entirely uppercase name */
         $updated = $headers->with(name: 'CONTENT-TYPE', value: 'text/plain');
 
-        /** @Then only one Content-Type entry exists and it carries the new value */
+        /** @Then only one Content-Type entry exists, and it carries the new value */
         self::assertSame('text/plain', $updated->get('Content-Type'));
         self::assertCount(1, $updated->toArray());
     }
@@ -497,7 +497,7 @@ final class HeadersTest extends TestCase
         /** @When they are merged */
         $merged = $headers->mergedWith(other: $other);
 
-        /** @Then the existing one wins and the other is added */
+        /** @Then the existing one wins, and the other is added */
         self::assertSame('mine', $merged->get(name: '123'));
         self::assertSame('new', $merged->get(name: '456'));
     }
@@ -633,7 +633,7 @@ final class HeadersTest extends TestCase
         /** @When replacing the Content-Type header */
         $updated = $headers->with(name: 'Content-Type', value: 'text/plain');
 
-        /** @Then the replaced entry is updated and the other entry is unchanged */
+        /** @Then the replaced entry is updated, and the other entry is unchanged */
         self::assertSame('text/plain', $updated->get('Content-Type'));
         self::assertSame('application/json', $updated->get('Accept'));
         self::assertCount(2, $updated->toArray());

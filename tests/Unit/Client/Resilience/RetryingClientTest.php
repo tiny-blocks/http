@@ -362,7 +362,7 @@ final class RetryingClientTest extends TestCase
         /** @When a request is sent */
         $response = $client->sendRequest(new Psr17Factory()->createRequest('GET', self::URL));
 
-        /** @Then the default ceiling exhausts after three attempts and the last response is returned */
+        /** @Then the default ceiling exhausts after three attempts, and the last response is returned */
         self::assertSame(503, $response->getStatusCode());
         self::assertCount(3, $this->network->requests());
 
