@@ -120,6 +120,25 @@ final class RetryingClientTest extends TestCase
         self::assertSame(['{"amount":1000}'], $network->bodies());
     }
 
+    #[DataProvider('repeatableRequests')]
+    public function testSendRequestWhenARequestIsNotSafeToRepeatThenItIsSentOnce(
+        string $method,
+        array $headers,
+        int $expectedAttempts
+    ): void {
+        /** @Given a network that keeps answering a server error */
+        $this->network->answers(...array_fill(0, 3, new Psr17Factory()->createResponse(503)));
+
+        /** @When a request is sent */
+        $response = $this->client->sendRequest(new Request($method, self::URL, $headers));
+
+        /** @Then the last response is returned */
+        self::assertSame(503, $response->getStatusCode());
+
+        /** @And the request was repeated only when it is safe to */
+        self::assertCount($expectedAttempts, $this->network->requests());
+    }
+
     public function testSendRequestWhenConnectionFailsOnceThenRetriesAndSucceeds(): void
     {
         /** @Given a connection failure on the first attempt */
@@ -223,19 +242,6 @@ final class RetryingClientTest extends TestCase
         );
     }
 
-    #[DataProvider('unsafeMethods')]
-    public function testSendRequestWhenTheMethodIsNotIdempotentThenRetriesItByDefault(string $method): void
-    {
-        /** @Given a network answering a server error and then a creation */
-        $this->network->answers(new Psr17Factory()->createResponse(500), new Psr17Factory()->createResponse(201));
-
-        /** @When a request with that method is sent */
-        $response = $this->client->sendRequest(new Request($method, self::URL, [], '{"amount":1000}'));
-
-        /** @Then the retry succeeds */
-        self::assertSame(201, $response->getStatusCode());
-    }
-
     public function testSendRequestWhenExponentialBackoffGivenThenSleepsDoublingDelays(): void
     {
         /** @Given an exponential backoff with the jitter at its lower bound */
@@ -264,6 +270,26 @@ final class RetryingClientTest extends TestCase
         /** @Then the delays doubled between the attempts */
         self::assertSame(200, $response->getStatusCode());
         self::assertSame([70000, 140000], $this->sleeper->sleeps());
+    }
+
+    #[DataProvider('unsafeMethods')]
+    public function testSendRequestWhenNonIdempotentRequestsAreIncludedThenRetriesThem(string $method): void
+    {
+        /** @Given a network answering a server error and then a creation */
+        $this->network->answers(new Psr17Factory()->createResponse(500), new Psr17Factory()->createResponse(201));
+
+        /** @And a client that retries every request */
+        $client = RetryingClient::create()
+            ->withClient(client: $this->network)
+            ->withSleeper(sleeper: $this->sleeper)
+            ->withNonIdempotentRequests()
+            ->build();
+
+        /** @When a request with that method is sent */
+        $response = $client->sendRequest(new Request($method, self::URL, [], '{"amount":1000}'));
+
+        /** @Then the retry succeeds */
+        self::assertSame(201, $response->getStatusCode());
     }
 
     public function testSendRequestWhenSingleRetryPolicyGivenThenSleepsHalfASecondOnce(): void
@@ -413,32 +439,6 @@ final class RetryingClientTest extends TestCase
 
         /** @Then both attempts sent the whole body */
         self::assertSame(['{"amount":1000}', '{"amount":1000}'], $network->bodies());
-    }
-
-    #[DataProvider('repeatableRequests')]
-    public function testSendRequestWhenOnlyIdempotentRequestsAreRetriedThenOthersAreSentOnce(
-        string $method,
-        array $headers,
-        int $expectedAttempts
-    ): void {
-        /** @Given a network that keeps answering a server error */
-        $this->network->answers(...array_fill(0, 3, new Psr17Factory()->createResponse(503)));
-
-        /** @And a client that retries only the requests that are safe to repeat */
-        $client = RetryingClient::create()
-            ->withClient(client: $this->network)
-            ->withSleeper(sleeper: $this->sleeper)
-            ->withIdempotentRequestsOnly()
-            ->build();
-
-        /** @When a request is sent */
-        $response = $client->sendRequest(new Request($method, self::URL, $headers));
-
-        /** @Then the last response is returned */
-        self::assertSame(503, $response->getStatusCode());
-
-        /** @And the request was repeated only when it is safe to */
-        self::assertCount($expectedAttempts, $this->network->requests());
     }
 
     public function testSendRequestWhenTheBodyCannotBeRewoundThenTheNetworkFailureIsRethrown(): void

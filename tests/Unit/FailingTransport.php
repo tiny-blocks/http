@@ -9,7 +9,7 @@ use RuntimeException;
 use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\Client\Response;
 use TinyBlocks\Http\Client\Transport;
-use TinyBlocks\Http\Exceptions\HttpException;
+use TinyBlocks\Http\Exceptions\HttpFailure;
 use TinyBlocks\Http\Exceptions\HttpNetworkFailed;
 use TinyBlocks\Http\Exceptions\HttpRequestFailed;
 use TinyBlocks\Http\Exceptions\HttpRequestInvalid;
@@ -22,7 +22,7 @@ final readonly class FailingTransport implements Transport
 
     public static function raisingNetworkFailure(RuntimeException $cause, string $reason): FailingTransport
     {
-        $factory = static fn(Request $request): HttpException => HttpNetworkFailed::from(
+        $factory = static fn(Request $request): HttpFailure => HttpNetworkFailed::from(
             url: $request->url(),
             method: $request->method(),
             reason: $reason,
@@ -34,7 +34,7 @@ final readonly class FailingTransport implements Transport
 
     public static function raisingRequestFailure(RuntimeException $cause, string $reason): FailingTransport
     {
-        $factory = static fn(Request $request): HttpException => HttpRequestFailed::from(
+        $factory = static fn(Request $request): HttpFailure => HttpRequestFailed::from(
             url: $request->url(),
             method: $request->method(),
             reason: $reason,
@@ -46,7 +46,7 @@ final readonly class FailingTransport implements Transport
 
     public static function raisingRequestInvalid(RuntimeException $cause, string $reason): FailingTransport
     {
-        $factory = static fn(Request $request): HttpException => HttpRequestInvalid::from(
+        $factory = static fn(Request $request): HttpFailure => HttpRequestInvalid::from(
             url: $request->url(),
             method: $request->method(),
             reason: $reason,

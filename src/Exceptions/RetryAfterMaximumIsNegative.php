@@ -9,7 +9,7 @@ use InvalidArgumentException;
 /**
  * Raised when a Retry-After policy is given a negative maximum wait.
  */
-final class RetryAfterMaximumIsNegative extends InvalidArgumentException implements HttpException
+final class RetryAfterMaximumIsNegative extends InvalidArgumentException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Retry-After maximum of %d seconds is negative.';
 

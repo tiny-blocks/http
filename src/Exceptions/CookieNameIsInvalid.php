@@ -10,7 +10,7 @@ use TinyBlocks\Http\Internal\ControlCharacters;
 /**
  * Raised when the name of a cookie is empty or carries a character that is not allowed in a name.
  */
-final class CookieNameIsInvalid extends InvalidArgumentException implements HttpException
+final class CookieNameIsInvalid extends InvalidArgumentException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Cookie name <%s> is invalid. A name must not be empty and must not contain '
         . 'control characters, whitespace, or any of the following separators: ( ) < > @ , ; : \\ " / [ ] ? = { }.';

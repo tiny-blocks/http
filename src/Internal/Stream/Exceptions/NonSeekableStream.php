@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace TinyBlocks\Http\Internal\Stream\Exceptions;
 
 use RuntimeException;
-use TinyBlocks\Http\Exceptions\HttpException;
+use TinyBlocks\Http\Exceptions\HttpFailure;
 
-final class NonSeekableStream extends RuntimeException implements HttpException
+final class NonSeekableStream extends RuntimeException implements HttpFailure
 {
     private const string CLOSED_REASON = 'Stream is not seekable.';
     private const string POSITION_TEMPLATE = 'Stream is not seekable to offset %d with whence %d.';

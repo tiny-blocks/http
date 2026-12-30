@@ -12,7 +12,7 @@ use InvalidArgumentException;
  * <p>The message names the part that was refused and never carries its value, which can come from the client
  * and identify a person.</p>
  */
-final class ForwardedIsInvalid extends InvalidArgumentException implements HttpException
+final class ForwardedIsInvalid extends InvalidArgumentException implements HttpFailure
 {
     private const string HOST_REASON = 'Forwarded host is invalid. It must be a host with an optional port.';
     private const string NODE_REASON = 'Forwarded node is invalid. It must be an IPv4 address, a bracketed IPv6 '

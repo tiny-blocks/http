@@ -10,7 +10,7 @@ use TinyBlocks\Http\Client\Response;
 use TinyBlocks\Http\Client\Transport;
 use TinyBlocks\Http\Exceptions\BaseUrlIsInvalid;
 use TinyBlocks\Http\Exceptions\BaseUrlIsNotHttps;
-use TinyBlocks\Http\Exceptions\HttpException;
+use TinyBlocks\Http\Exceptions\HttpFailure;
 use TinyBlocks\Http\Internal\Client\BaseUrl;
 use TinyBlocks\Http\Internal\Client\RequestResolver;
 
@@ -90,11 +90,11 @@ final readonly class Http
      * Accept: application/json and, when the request has a body, Content-Type: application/json. Custom
      * headers in the request override them and {@see Request::withoutHeader()} removes them. A path that
      * escapes the base URL raises MalformedPath before the transport is invoked. Transport-level failures
-     * surface as HttpException subclasses.
+     * surface as HttpFailure subclasses.
      *
      * @param Request $request The outbound request to send.
      * @return Response The response returned by the transport.
-     * @throws HttpException When request resolution or the transport fails.
+     * @throws HttpFailure When request resolution or the transport fails.
      */
     public function send(Request $request): Response
     {

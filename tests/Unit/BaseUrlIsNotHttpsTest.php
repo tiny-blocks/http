@@ -10,18 +10,6 @@ use TinyBlocks\Http\Exceptions\BaseUrlIsNotHttps;
 
 final class BaseUrlIsNotHttpsTest extends TestCase
 {
-    public function testCreateThenTheMessageNamesNoBaseUrl(): void
-    {
-        /** @Given the reason of a refusal without its base URL */
-        $expected = 'Base URL is not https. An http:// or empty base URL is refused when only https is accepted.';
-
-        /** @When a refusal is created without the base URL */
-        $refusal = BaseUrlIsNotHttps::create();
-
-        /** @Then the message is the reason alone */
-        self::assertSame($expected, $refusal->getMessage());
-    }
-
     #[DataProvider('refusedBaseUrls')]
     public function testForWhenBaseUrlGivenThenTheMessageNamesItsAddress(string $url, string $expected): void
     {

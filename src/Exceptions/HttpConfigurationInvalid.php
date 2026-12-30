@@ -10,7 +10,7 @@ use LogicException;
  * Raised when <code>HttpBuilder::build()</code> is called without all required dependencies configured
  * (base URL and Transport).
  */
-final class HttpConfigurationInvalid extends LogicException implements HttpException
+final class HttpConfigurationInvalid extends LogicException implements HttpFailure
 {
     private const string MISSING_BASE_URL_REASON = 'Base URL is required to build Http.';
     private const string MISSING_TRANSPORT_REASON = 'Transport is required to build Http.';

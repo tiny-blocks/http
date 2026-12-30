@@ -516,13 +516,20 @@ final class RequestTest extends TestCase
         /** @Given a request whose body carries a number JSON cannot represent */
         $request = Request::post(url: '/dragons', body: ['ratio' => NAN]);
 
-        /** @Then an exception carrying the code of the encoder is raised */
-        $this->expectException(RequestBodyIsNotEncodable::class);
-        $this->expectExceptionCode(JSON_ERROR_INF_OR_NAN);
-        $this->expectExceptionMessage('Request body cannot be encoded as JSON: Inf and NaN cannot be JSON encoded.');
+        try {
+            /** @When the body is encoded */
+            $request->encodedBody();
+            self::fail('RequestBodyIsNotEncodable was expected.');
+        } catch (RequestBodyIsNotEncodable $exception) {
+            /** @Then the exception tells the reason */
+            self::assertSame(
+                'Request body cannot be encoded as JSON: Inf and NaN cannot be JSON encoded.',
+                $exception->getMessage()
+            );
 
-        /** @When the body is encoded */
-        $request->encodedBody();
+            /** @And it preserves the failure of the encoder */
+            self::assertSame(JSON_ERROR_INF_OR_NAN, $exception->getPrevious()?->getCode());
+        }
     }
 
     public function testWithPathParametersWhenInvokedThenReturnsNewInstanceWithReplacedPathParameters(): void

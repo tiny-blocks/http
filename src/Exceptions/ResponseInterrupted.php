@@ -16,7 +16,7 @@ use TinyBlocks\Http\Internal\RedactedText;
  * <p>A PSR-18 network exception: <code>getRequest()</code> returns the request sent, and the failure of the
  * decorated client is preserved as the previous throwable.</p>
  */
-final class ResponseInterrupted extends RuntimeException implements HttpException, NetworkExceptionInterface
+final class ResponseInterrupted extends RuntimeException implements HttpFailure, NetworkExceptionInterface
 {
     private function __construct(private readonly RequestInterface $request, ClientExceptionInterface $exception)
     {

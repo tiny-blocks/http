@@ -13,7 +13,7 @@ use RuntimeException;
  * <p>A server response encodes its body when it is created. A synthesized client response encodes it only when its
  * raw content or its stream is asked for, and the decoded body stays readable through <code>body()</code>.</p>
  */
-final class ResponseBodyIsNotEncodable extends RuntimeException implements HttpException
+final class ResponseBodyIsNotEncodable extends RuntimeException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Response body cannot be encoded as JSON: %s.';
 

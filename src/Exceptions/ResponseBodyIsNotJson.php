@@ -13,7 +13,7 @@ use RuntimeException;
  * <p>An HTML error page, a truncated document, a document that starts with a byte order mark, one nested more than
  * 64 levels deep, and a single value such as <code>42</code> are all refused. The message never carries the body.</p>
  */
-final class ResponseBodyIsNotJson extends RuntimeException implements HttpException
+final class ResponseBodyIsNotJson extends RuntimeException implements HttpFailure
 {
     private const string REASON = 'Response body is not a JSON object or array.';
 

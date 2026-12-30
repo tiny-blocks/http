@@ -13,7 +13,7 @@ use TinyBlocks\Http\Internal\ControlCharacters;
  * <p>Method names are case-sensitive, so <code>get</code> has no named case either. Every other part of the request
  * stays readable, and the method itself can be read from the PSR-7 request.</p>
  */
-final class MethodIsUnknown extends RuntimeException implements HttpException
+final class MethodIsUnknown extends RuntimeException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Method <%s> has no named Method case.';
 

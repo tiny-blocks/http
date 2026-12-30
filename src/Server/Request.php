@@ -9,6 +9,7 @@ use TinyBlocks\Http\Attribute;
 use TinyBlocks\Http\Body;
 use TinyBlocks\Http\Exceptions\HeaderValueIsInvalid;
 use TinyBlocks\Http\Exceptions\MethodIsUnknown;
+use TinyBlocks\Http\Exceptions\RequestBodyIsIncomplete;
 use TinyBlocks\Http\Exceptions\RequestBodyIsNotJson;
 use TinyBlocks\Http\Headers;
 use TinyBlocks\Http\Internal\HeaderField;
@@ -65,6 +66,7 @@ final readonly class Request
      * check of <code>Content-Type</code>.</p>
      *
      * @return Body The decoded body of the request.
+     * @throws RequestBodyIsIncomplete If the stream of the request fails or is closed.
      */
     public function body(): Body
     {
@@ -105,6 +107,7 @@ final readonly class Request
      * needs <code>SameSite</code>, a token, or its own check of <code>Content-Type</code>.</p>
      *
      * @return DecodedRequest A decoded view exposing the URI and the parsed body.
+     * @throws RequestBodyIsIncomplete If the stream of the request fails or is closed.
      */
     public function decode(): DecodedRequest
     {
@@ -162,6 +165,7 @@ final readonly class Request
      * {@see Request::decode()} still observes the full body.</p>
      *
      * @return string The raw request body, or an empty string when the body is empty.
+     * @throws RequestBodyIsIncomplete If the stream of the request fails or is closed.
      */
     public function rawBody(): string
     {
@@ -184,6 +188,7 @@ final readonly class Request
      * <code>Content-Type</code> against a request that another site makes.</p>
      *
      * @return Body The decoded body of the request.
+     * @throws RequestBodyIsIncomplete If the stream of the request fails or is closed.
      */
     public function jsonBody(): Body
     {
@@ -199,6 +204,7 @@ final readonly class Request
      *
      * @return Body The decoded body of the request.
      * @throws RequestBodyIsNotJson If the body is neither empty, nor a form, nor a JSON object or array.
+     * @throws RequestBodyIsIncomplete If the stream of the request fails or is closed.
      */
     public function bodyOrFail(): Body
     {

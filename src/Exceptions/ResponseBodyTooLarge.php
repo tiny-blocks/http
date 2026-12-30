@@ -13,7 +13,7 @@ use RuntimeException;
  * hostile or misbehaving upstream can exhaust the process memory with a single oversized
  * payload. The body is never decoded when the ceiling is crossed.</p>
  */
-final class ResponseBodyTooLarge extends RuntimeException implements HttpException
+final class ResponseBodyTooLarge extends RuntimeException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Response body exceeds the maximum of %d bytes.';
 

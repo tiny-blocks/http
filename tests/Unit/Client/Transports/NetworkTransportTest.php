@@ -155,10 +155,11 @@ final class NetworkTransportTest extends TestCase
             $this->factory->createResponse(200)
         );
 
-        /** @And a client following redirects and retrying over it */
+        /** @And a client following redirects and retrying every request over it */
         $client = RetryingClient::create()
             ->withClient(client: RedirectPolicy::upTo(maxHops: 1)->applyTo(client: $network, factory: $this->factory))
             ->withSleeper(sleeper: new RecordingSleeper())
+            ->withNonIdempotentRequests()
             ->build();
 
         /** @When sending a request with a form */

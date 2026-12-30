@@ -9,7 +9,7 @@ use InvalidArgumentException;
 /**
  * Raised when the status code given to a server response is not from 100 to 599.
  */
-final class StatusCodeIsOutOfRange extends InvalidArgumentException implements HttpException
+final class StatusCodeIsOutOfRange extends InvalidArgumentException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Status code <%d> is out of range. It must be from 100 to 599.';
 

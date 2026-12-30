@@ -15,7 +15,7 @@ use InvalidArgumentException;
  * treat a message carrying one as malformed. <code>TE</code> is admitted only with the value
  * <code>trailers</code>.
  */
-final class HeaderIsConnectionSpecific extends InvalidArgumentException implements HttpException
+final class HeaderIsConnectionSpecific extends InvalidArgumentException implements HttpFailure
 {
     private const string REASON_TEMPLATE = 'Header <%s> is connection-specific and must not be set on a response. '
         . 'RFC 9113 section 8.2.2 and RFC 9114 section 4.2 forbid it, and TE admits only the value trailers.';

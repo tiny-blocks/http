@@ -21,7 +21,7 @@ use TinyBlocks\Http\Internal\RedactedUrl;
  * <code>getRequest()</code> returns the request that was redirected, as it was sent, whatever its method,
  * and the message names the target without its user info and query.</p>
  */
-final class RedirectTargetRefused extends RuntimeException implements HttpException, RequestExceptionInterface
+final class RedirectTargetRefused extends RuntimeException implements HttpFailure, RequestExceptionInterface
 {
     private const string REASON_TEMPLATE = 'Redirect target "%s" is not a valid absolute URL over an allowed scheme.';
     private const string AMBIGUOUS_REASON = 'Redirect has more than one Location, so its target is unknown.';

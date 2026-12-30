@@ -15,7 +15,6 @@ use TinyBlocks\Http\Exceptions\ResponseBodyIsNotJson;
 use TinyBlocks\Http\Exceptions\ResponseBodyTooLarge;
 use TinyBlocks\Http\Exceptions\ResponseStreamIsClosed;
 use TinyBlocks\Http\Exceptions\ResponseStreamIsConsumed;
-use TinyBlocks\Http\Exceptions\StatusCodeIsUnnamed;
 use TinyBlocks\Http\Exceptions\SynthesizedResponseHasNoRaw;
 use TinyBlocks\Http\Headers;
 use TinyBlocks\Http\Internal\Client\BufferedContent;
@@ -173,11 +172,15 @@ final readonly class Response
     }
 
     /**
-     * Returns the status code.
+     * Returns the status as the Code to decide with, which every status has.
      *
-     * @return Code The status code carried by the response.
-     * @throws StatusCodeIsUnnamed If the status has no named Code case. Decide with recognizedCode(),
-     *                             which never raises, and log statusCode().
+     * <p>A status without a named Code case gives the code of its class, as RFC 9110 asks of a client: a 460 gives
+     * <code>BAD_REQUEST</code>, and a 522 gives <code>INTERNAL_SERVER_ERROR</code>. A status outside 100 to 599 gives
+     * <code>INTERNAL_SERVER_ERROR</code>. The value of the code is then not the status received, which
+     * <code>statusCode()</code> returns.</p>
+     *
+     * @return Code The named code of the status, or the one of its class.
+     * @see https://www.rfc-editor.org/rfc/rfc9110#section-15
      */
     public function code(): Code
     {
@@ -201,16 +204,11 @@ final readonly class Response
      *
      * <p>Opt-in, explicit alternative to checking {@see Response::isSuccess()} at the call site. A 4xx or
      * 5xx is a well-formed response, not a transport failure, so the {@see Transport} contract still
-     * returns it. The thrown {@see HttpResponseUnsuccessful} carries the status and {@see Body}.</p>
+     * returns it. The thrown {@see HttpResponseUnsuccessful} carries this response. Its body is not read here, so a
+     * streamed response still tells its status when its body cannot be read.</p>
      *
      * @return Response This response, when the status is successful.
      * @throws HttpResponseUnsuccessful When the status is not in the 2xx range.
-     * @throws ResponseBodyTooLarge If the status is not in the 2xx range, the response is streamed, and its
-     *                              body exceeds the byte ceiling.
-     * @throws ResponseStreamIsClosed If the status is not in the 2xx range, the response is streamed, and its
-     *                                stream was closed before its body was read whole.
-     * @throws ResponseBodyIsIncomplete If the status is not in the 2xx range, the response is streamed, and the
-     *                                  connection fails while its body is read.
      */
     public function orFail(): Response
     {
@@ -218,7 +216,7 @@ final readonly class Response
             return $this;
         }
 
-        throw HttpResponseUnsuccessful::fromStatusCode(body: $this->body(), statusCode: $this->status);
+        throw HttpResponseUnsuccessful::from(response: $this);
     }
 
     /**
@@ -229,7 +227,7 @@ final readonly class Response
      * close. On a buffered or synthesized response, this is a fresh stream over the content.</p>
      *
      * <p>A failure while the live stream is read is the one that PSR-7 stream raises, a <code>RuntimeException</code>
-     * that is not an <code>HttpException</code>.</p>
+     * that is not an <code>HttpFailure</code>.</p>
      *
      * @return StreamInterface The stream the body is read from.
      * @throws ResponseStreamIsConsumed If the response is streamed and body() or content() already read it whole.
@@ -316,21 +314,5 @@ final readonly class Response
     public function statusCode(): int
     {
         return $this->status;
-    }
-
-    /**
-     * Returns the status as the Code to decide with, which every status has.
-     *
-     * <p>A status without a named Code case gives the code of its class, as RFC 9110 asks of a client: a 460 gives
-     * <code>BAD_REQUEST</code>, and a 522 gives <code>INTERNAL_SERVER_ERROR</code>. A status outside 100 to 599 gives
-     * <code>INTERNAL_SERVER_ERROR</code>. The value of the code is then not the status received, which
-     * <code>statusCode()</code> returns.</p>
-     *
-     * @return Code The named code of the status, or the one of its class.
-     * @see https://www.rfc-editor.org/rfc/rfc9110#section-15
-     */
-    public function recognizedCode(): Code
-    {
-        return StatusCode::from(value: $this->status)->recognizedCode();
     }
 }

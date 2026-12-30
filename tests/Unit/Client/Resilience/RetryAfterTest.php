@@ -7,7 +7,6 @@ namespace Test\TinyBlocks\Http\Unit\Client\Resilience;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Test\TinyBlocks\Http\Unit\FixedWallClock;
 use Test\TinyBlocks\Http\Unit\RecordingListener;
 use Test\TinyBlocks\Http\Unit\RecordingSleeper;
 use Test\TinyBlocks\Http\Unit\ScriptedClient;
@@ -17,6 +16,7 @@ use TinyBlocks\Http\Client\Resilience\FixedDelay;
 use TinyBlocks\Http\Client\Resilience\RetryAfter;
 use TinyBlocks\Http\Client\Resilience\RetryingClient;
 use TinyBlocks\Http\Exceptions\RetryAfterMaximumIsNegative;
+use TinyBlocks\Time\FixedWallClock;
 use TinyBlocks\Time\Instant;
 use TinyBlocks\Time\WallClock;
 
@@ -44,7 +44,7 @@ final class RetryAfterTest extends TestCase
             ->withListener(listener: $this->listener)
             ->withRetryAfter(
                 retryAfter: RetryAfter::upTo(seconds: 30)
-                    ->withClock(clock: new FixedWallClock(instant: Instant::fromString(value: self::NOW)))
+                    ->withClock(clock: FixedWallClock::at(moment: Instant::fromString(value: self::NOW)))
             )
             ->withMaxAttempts(maxAttempts: 2)
             ->build();
@@ -54,7 +54,7 @@ final class RetryAfterTest extends TestCase
     {
         /** @Given a policy that reads the time from a fixed clock */
         $retryAfter = RetryAfter::upTo(seconds: 30)
-            ->withClock(clock: new FixedWallClock(instant: Instant::fromString(value: self::NOW)));
+            ->withClock(clock: FixedWallClock::at(moment: Instant::fromString(value: self::NOW)));
 
         /** @And a response whose date is a minute before that time */
         $response = $this->factory->createResponse(503)->withHeader('Retry-After', 'Wed, 09 Dec 2026 11:59:00 GMT');
@@ -92,7 +92,7 @@ final class RetryAfterTest extends TestCase
             ->withSleeper(sleeper: $this->sleeper)
             ->withRetryAfter(
                 retryAfter: RetryAfter::upTo(seconds: 3)
-                    ->withClock(clock: new FixedWallClock(instant: Instant::fromString(value: self::NOW)))
+                    ->withClock(clock: FixedWallClock::at(moment: Instant::fromString(value: self::NOW)))
             )
             ->withMaxAttempts(maxAttempts: 2)
             ->build();
@@ -245,7 +245,7 @@ final class RetryAfterTest extends TestCase
             ->withRetryAfter(
                 retryAfter: RetryAfter::upTo(seconds: 30)
                     ->withClock(
-                        clock: new FixedWallClock(instant: Instant::fromString(value: '2026-12-31T23:59:50+00:00'))
+                        clock: FixedWallClock::at(moment: Instant::fromString(value: '2026-12-31T23:59:50+00:00'))
                     )
             )
             ->withMaxAttempts(maxAttempts: 2)

@@ -9,7 +9,7 @@ use InvalidArgumentException;
 /**
  * Raised when <code>UserAgent::from()</code> receives an empty product token.
  */
-final class UserAgentProductIsEmpty extends InvalidArgumentException implements HttpException
+final class UserAgentProductIsEmpty extends InvalidArgumentException implements HttpFailure
 {
     private const string REASON = 'User-Agent product must not be empty.';
 

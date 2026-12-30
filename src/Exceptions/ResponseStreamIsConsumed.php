@@ -12,7 +12,7 @@ use RuntimeException;
  * <p>Reading the body of a streamed response through <code>body()</code> or <code>content()</code>
  * consumes and closes its stream. The content stays readable through those two methods.</p>
  */
-final class ResponseStreamIsConsumed extends RuntimeException implements HttpException
+final class ResponseStreamIsConsumed extends RuntimeException implements HttpFailure
 {
     private const string REASON = 'The response stream was read whole and closed. Read it through content() or body().';
 

@@ -21,12 +21,32 @@ final class SameSiteTest extends TestCase
         self::assertSame($expected, $actual);
     }
 
+    #[DataProvider('secureRequirementProvider')]
+    public function testRequiresSecureWhenEnumCaseGivenThenOnlyNoneRequiresIt(SameSite $sameSite, bool $expected): void
+    {
+        /** @Given a SameSite enum case */
+        /** @When asking whether the cookie must be Secure */
+        $actual = $sameSite->requiresSecure();
+
+        /** @Then only the None strategy requires it */
+        self::assertSame($expected, $actual);
+    }
+
     public static function sameSiteValueProvider(): array
     {
         return [
             'Lax strategy'    => [SameSite::LAX, 'Lax'],
             'None strategy'   => [SameSite::NONE, 'None'],
             'Strict strategy' => [SameSite::STRICT, 'Strict']
+        ];
+    }
+
+    public static function secureRequirementProvider(): array
+    {
+        return [
+            'Lax strategy'    => [SameSite::LAX, false],
+            'None strategy'   => [SameSite::NONE, true],
+            'Strict strategy' => [SameSite::STRICT, false]
         ];
     }
 }

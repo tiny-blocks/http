@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Test\TinyBlocks\Http\Unit\Server;
 
+use Closure;
 use GuzzleHttp\Psr7\NoSeekStream;
 use GuzzleHttp\Psr7\Utils;
 use JsonException;
@@ -11,9 +12,14 @@ use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Test\TinyBlocks\Http\Unit\BrokenStream;
+use TinyBlocks\Http\Body;
 use TinyBlocks\Http\Exceptions\MethodIsUnknown;
+use TinyBlocks\Http\Exceptions\RequestBodyIsIncomplete;
 use TinyBlocks\Http\Exceptions\RequestBodyIsNotJson;
 use TinyBlocks\Http\Method;
+use TinyBlocks\Http\Server\Decoded\DecodedRequest;
 use TinyBlocks\Http\Server\Request;
 
 final class RequestTest extends TestCase
@@ -579,6 +585,29 @@ final class RequestTest extends TestCase
         self::assertSame('', $id->toString());
     }
 
+    #[DataProvider('bodyReadings')]
+    public function testBodyReadingWhenTheStreamFailsThenRequestBodyIsIncomplete(Closure $read): void
+    {
+        /** @Given the failure of a stream whose body was read before and cannot be read again */
+        $failure = new RuntimeException('Stream is closed.');
+
+        /** @And a server request over that stream */
+        $serverRequest = new ServerRequest(method: 'POST', uri: 'https://api.example.com')
+            ->withBody(new BrokenStream(failure: $failure, payload: ''));
+
+        try {
+            /** @When its body is read */
+            $read(Request::from(request: $serverRequest));
+            self::fail('RequestBodyIsIncomplete was expected.');
+        } catch (RequestBodyIsIncomplete $exception) {
+            /** @Then the exception tells the reason */
+            self::assertSame('Request body could not be read to its end: Stream is closed.', $exception->getMessage());
+
+            /** @And it preserves the failure of the stream */
+            self::assertSame($failure, $exception->getPrevious());
+        }
+    }
+
     public function testDecodeWhenRouteObjectExposesPublicPropertyThenResolvesIt(): void
     {
         /** @Given a route object exposing public properties */
@@ -1059,6 +1088,17 @@ final class RequestTest extends TestCase
                 'expected'    => ['name' => 'Hydra'],
                 'contentType' => null
             ]
+        ];
+    }
+
+    public static function bodyReadings(): array
+    {
+        return [
+            'body'       => ['read' => static fn(Request $request): Body => $request->body()],
+            'decode'     => ['read' => static fn(Request $request): DecodedRequest => $request->decode()],
+            'rawBody'    => ['read' => static fn(Request $request): string => $request->rawBody()],
+            'jsonBody'   => ['read' => static fn(Request $request): Body => $request->jsonBody()],
+            'bodyOrFail' => ['read' => static fn(Request $request): Body => $request->bodyOrFail()]
         ];
     }
 

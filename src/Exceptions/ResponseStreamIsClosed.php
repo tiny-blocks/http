@@ -13,7 +13,7 @@ use RuntimeException;
  * body that fails, such as one exceeding the byte ceiling. A PSR-7 stream closed or detached by hand counts too.
  * Either way the body was not read whole, so there is nothing left to read.</p>
  */
-final class ResponseStreamIsClosed extends RuntimeException implements HttpException
+final class ResponseStreamIsClosed extends RuntimeException implements HttpFailure
 {
     private const string REASON = 'The response stream is closed and its body was not read whole.';
 

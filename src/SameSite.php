@@ -14,4 +14,14 @@ enum SameSite: string
     case LAX = 'Lax';
     case NONE = 'None';
     case STRICT = 'Strict';
+
+    /**
+     * Tells whether browsers accept a cookie with this attribute only when it is also Secure.
+     *
+     * @return bool True when the cookie must be Secure.
+     */
+    public function requiresSecure(): bool
+    {
+        return $this === SameSite::NONE;
+    }
 }

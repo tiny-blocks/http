@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace TinyBlocks\Http\Internal\Stream\Exceptions;
 
 use RuntimeException;
-use TinyBlocks\Http\Exceptions\HttpException;
+use TinyBlocks\Http\Exceptions\HttpFailure;
 
-final class NonReadableStream extends RuntimeException implements HttpException
+final class NonReadableStream extends RuntimeException implements HttpFailure
 {
     private const string REASON = 'Stream is not readable.';
 

@@ -13,7 +13,7 @@ use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\Client\Transports\InMemoryTransport;
 use TinyBlocks\Http\Client\Transports\NetworkTransport;
 use TinyBlocks\Http\Cookie;
-use TinyBlocks\Http\Exceptions\HttpException;
+use TinyBlocks\Http\Exceptions\HttpFailure;
 use TinyBlocks\Http\Exceptions\HttpNetworkFailed;
 use TinyBlocks\Http\Exceptions\MalformedPath;
 use TinyBlocks\Http\Exceptions\MethodIsUnknown;
@@ -49,8 +49,8 @@ final class RefusedTextTest extends TestCase
         try {
             /** @When the call is made */
             $refusal();
-            self::fail('HttpException was expected.');
-        } catch (HttpException $exception) {
+            self::fail('HttpFailure was expected.');
+        } catch (HttpFailure $exception) {
             /** @Then no argument of the stack trace has the secret */
             $arguments = array_column($exception->getTrace(), 'args');
             array_walk_recursive($arguments, static function (mixed $argument) use (&$texts): void {
@@ -86,7 +86,7 @@ final class RefusedTextTest extends TestCase
         /** @Given a name with characters beyond ASCII */
 
         /** @Then only the ones that change how a line is shown are escaped */
-        $this->expectException(HttpException::class);
+        $this->expectException(HttpFailure::class);
         $this->expectExceptionMessage($expected);
 
         /** @When a cookie is created with it */
@@ -101,7 +101,7 @@ final class RefusedTextTest extends TestCase
         /** @Given a call that gives a text with control characters */
 
         /** @Then the message shows each one as an escape */
-        $this->expectException(HttpException::class);
+        $this->expectException(HttpFailure::class);
         $this->expectExceptionMessage($expected);
 
         /** @When the call is made */
