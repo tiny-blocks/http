@@ -8,8 +8,8 @@ use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use TinyBlocks\Http\Client\Resilience\Backoff;
 use TinyBlocks\Http\Client\Resilience\RetryListener;
-use TinyBlocks\Http\Client\Resilience\Sleeper;
 use TinyBlocks\Time\MonotonicClock;
+use TinyBlocks\Time\Sleeper;
 use TinyBlocks\Time\Stopwatch;
 
 final readonly class RetryLoop

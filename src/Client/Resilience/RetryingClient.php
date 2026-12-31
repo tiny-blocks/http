@@ -11,6 +11,7 @@ use TinyBlocks\Http\Internal\Client\Resilience\AttemptDispatch;
 use TinyBlocks\Http\Internal\Client\Resilience\RetryLoop;
 use TinyBlocks\Http\Internal\Client\Resilience\RetryScope;
 use TinyBlocks\Time\MonotonicClock;
+use TinyBlocks\Time\Sleeper;
 
 /**
  * PSR-18 decorator that retries transient failures with a configurable {@see Backoff}.

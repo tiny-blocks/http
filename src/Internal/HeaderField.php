@@ -60,11 +60,16 @@ final readonly class HeaderField
             return HeaderField::from(name: $name, value: $value);
         }
 
-        $isGiven = static fn(mixed $line): bool => !is_null($line);
-        $isSetCookie = strtolower($name) === HeaderField::SET_COOKIE;
-        $lines = $isSetCookie ? array_filter($value, $isGiven) : [implode(', ', $value)];
+        if (strtolower($name) === HeaderField::SET_COOKIE) {
+            $lines = array_filter($value, static fn(mixed $line): bool => !is_null($line));
 
-        return HeaderField::from(name: $name, value: $lines === [] ? '' : $lines);
+            return HeaderField::from(name: $name, value: $lines === [] ? '' : $lines);
+        }
+
+        $lines = array_map(static fn(mixed $line): mixed => ($line ?? ''), $value);
+        $field = HeaderField::from(name: $name, value: $lines);
+
+        return clone($field, ['lines' => [$field->value()]]);
     }
 
     public function value(): string

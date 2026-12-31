@@ -33,10 +33,10 @@ use TinyBlocks\Http\Client\Resilience\FixedDelay;
 use TinyBlocks\Http\Client\Resilience\RetryAfter;
 use TinyBlocks\Http\Client\Resilience\RetryingClient;
 use TinyBlocks\Http\Client\Resilience\RetryListener;
-use TinyBlocks\Http\Client\Resilience\Sleeper;
-use TinyBlocks\Http\Client\Resilience\SystemSleeper;
 use TinyBlocks\Http\Exceptions\ClientNotConfigured;
 use TinyBlocks\Time\Elapsed;
+use TinyBlocks\Time\Sleeper;
+use TinyBlocks\Time\SystemSleeper;
 use WeakReference;
 
 final class RetryingClientTest extends TestCase

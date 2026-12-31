@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Client\Resilience;
 
+use TinyBlocks\Time\Instant;
 use TinyBlocks\Time\WallClock;
 
 final readonly class RetryAfterHeader
@@ -25,6 +26,9 @@ final readonly class RetryAfterHeader
             return (int)$this->value;
         }
 
-        return HttpDate::from(value: $this->value)?->secondsAfter(now: $clock->now());
+        $now = $clock->now();
+        $moment = Instant::tryFromHttpDate(now: $now, value: $this->value);
+
+        return is_null($moment) ? null : ($moment->toUnixSeconds() - $now->toUnixSeconds());
     }
 }

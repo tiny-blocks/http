@@ -276,6 +276,31 @@ final class HeadersTest extends TestCase
         Headers::fromArray(entries: ['X-Custom' => $value]);
     }
 
+    public function testFromArrayWhenALineIsAListThenHeaderValueIsInvalid(): void
+    {
+        /** @Given a header whose second line is itself a list */
+        $entries = ['Accept' => ['text/html', ['application/json']]];
+
+        /** @Then the list is refused instead of being written as the word Array */
+        $this->expectException(HeaderValueIsInvalid::class);
+        $this->expectExceptionMessage('Header value of type <array> is invalid.');
+
+        /** @When creating Headers from an array with that header */
+        Headers::fromArray(entries: $entries);
+    }
+
+    public function testFromArrayWhenALineIsNullThenItIsFoldedAsEmpty(): void
+    {
+        /** @Given a header with a null between two lines */
+        $entries = ['Accept' => ['text/html', null, 'application/json']];
+
+        /** @When creating Headers from an array with that header */
+        $headers = Headers::fromArray(entries: $entries);
+
+        /** @Then the null is an empty element of the folded value */
+        self::assertSame('text/html, , application/json', $headers->get(name: 'Accept'));
+    }
+
     public function testWithWhenCasingDiffersThenReplacesExistingEntry(): void
     {
         /** @Given headers with a Content-Type entry stored under mixed case */

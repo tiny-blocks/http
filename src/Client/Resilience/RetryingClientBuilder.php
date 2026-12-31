@@ -10,7 +10,9 @@ use TinyBlocks\Http\Exceptions\ClientNotConfigured;
 use TinyBlocks\Http\Internal\Client\Resilience\IgnoringRetryListener;
 use TinyBlocks\Http\Internal\Client\Resilience\RetryScope;
 use TinyBlocks\Time\MonotonicClock;
+use TinyBlocks\Time\Sleeper;
 use TinyBlocks\Time\SystemMonotonicClock;
+use TinyBlocks\Time\SystemSleeper;
 
 /**
  * Fluent builder that assembles a {@see RetryingClient} around a required PSR-18 client.

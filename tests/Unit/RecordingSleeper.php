@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Test\TinyBlocks\Http\Unit;
 
-use TinyBlocks\Http\Client\Resilience\Sleeper;
+use TinyBlocks\Time\Sleeper;
 
 final class RecordingSleeper implements Sleeper
 {
