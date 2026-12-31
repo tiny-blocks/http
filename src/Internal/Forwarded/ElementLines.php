@@ -26,16 +26,12 @@ final readonly class ElementLines
             throw ForwardedIsInvalid::oversized();
         }
 
-        $values = [];
-        $grammar = new Grammar(tokenPattern: ElementLines::ELEMENT_PATTERN);
-
-        foreach ($grammar->tokensOfEach(values: $this->lines) as $token) {
-            $value = trim($token['element'], ElementLines::OPTIONAL_WHITESPACE);
-
-            if ($value !== '') {
-                $values[] = $value;
-            }
-        }
+        $tokens = new Grammar(tokenPattern: ElementLines::ELEMENT_PATTERN)->tokensOfEach(values: $this->lines);
+        $trimmed = array_map(
+            static fn(string $element): string => trim($element, ElementLines::OPTIONAL_WHITESPACE),
+            array_column($tokens, 'element')
+        );
+        $values = array_values(array_filter($trimmed, static fn(string $value): bool => $value !== ''));
 
         if (count($values) > ElementLines::ELEMENT_LIMIT) {
             throw ForwardedIsInvalid::oversized();

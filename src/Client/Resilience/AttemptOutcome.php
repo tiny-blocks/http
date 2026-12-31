@@ -6,14 +6,13 @@ namespace TinyBlocks\Http\Client\Resilience;
 
 use Throwable;
 use TinyBlocks\Http\Code;
+use TinyBlocks\Http\Internal\Client\Resilience\FailureMessage;
 
 /**
  * Classification of a failed HTTP attempt, driving whether a retry is worthwhile.
  */
 enum AttemptOutcome: string
 {
-    private const string URL_PATTERN = '~(?<!\S)\S*//\S+~';
-
     case TIMEOUT = 'timeout';
     case CLIENT_ERROR = '4xx';
     case SERVER_ERROR = '5xx';
@@ -30,10 +29,9 @@ enum AttemptOutcome: string
      */
     public static function fromThrowable(Throwable $throwable): AttemptOutcome
     {
-        $message = strtolower((string)preg_replace(self::URL_PATTERN, '', $throwable->getMessage()));
-        $isTimeout = str_contains($message, 'timed out') || str_contains($message, 'timeout');
-
-        return $isTimeout ? AttemptOutcome::TIMEOUT : AttemptOutcome::CONNECTION_RESET;
+        return FailureMessage::of(throwable: $throwable)->mentionsTimeout()
+            ? AttemptOutcome::TIMEOUT
+            : AttemptOutcome::CONNECTION_RESET;
     }
 
     /**

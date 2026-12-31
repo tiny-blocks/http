@@ -8,6 +8,8 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
 use TinyBlocks\Http\Body;
 use TinyBlocks\Http\Code;
+use TinyBlocks\Http\Exceptions\HeaderNameIsInvalid;
+use TinyBlocks\Http\Exceptions\HeaderValueIsInvalid;
 use TinyBlocks\Http\Exceptions\HttpResponseUnsuccessful;
 use TinyBlocks\Http\Exceptions\ResponseBodyIsIncomplete;
 use TinyBlocks\Http\Exceptions\ResponseBodyIsNotEncodable;
@@ -53,6 +55,8 @@ final readonly class Response
      * @param ResponseInterface $response The underlying PSR-7 response.
      * @param int|null $maxBytes The byte ceiling applied to the response body, or null for the 16 MiB default.
      * @return Response A wrapped Response carrying the PSR-7 message.
+     * @throws HeaderNameIsInvalid If the name of a header violates RFC 9110 token rules.
+     * @throws HeaderValueIsInvalid If the value of a header contains a forbidden control character.
      * @throws ResponseBodyTooLarge If the response body exceeds the byte ceiling.
      * @throws ResponseStreamIsClosed If the stream of the response is closed or detached.
      * @throws ResponseBodyIsIncomplete If the connection fails while the body is read.
@@ -101,6 +105,8 @@ final readonly class Response
      * @param int|null $maxBytes The byte ceiling applied when body() or content() reads the stream, or null
      *                           for the 16 MiB default.
      * @return Response A wrapped Response whose body is still unread.
+     * @throws HeaderNameIsInvalid If the name of a header violates RFC 9110 token rules.
+     * @throws HeaderValueIsInvalid If the value of a header contains a forbidden control character.
      */
     public static function streamed(ResponseInterface $response, ?int $maxBytes = null): Response
     {

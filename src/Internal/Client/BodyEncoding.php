@@ -22,7 +22,7 @@ enum BodyEncoding: string
     {
         if ($this === self::FORM) {
             return http_build_query(
-                Resolution::through(objectForm: ObjectForm::FIELD)->resolve(value: $body),
+                Resolution::through(objectForm: ObjectForm::FIELD)->resolveFields(fields: $body),
                 '',
                 '&'
             );

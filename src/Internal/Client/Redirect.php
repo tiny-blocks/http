@@ -22,29 +22,32 @@ final readonly class Redirect
         Code::PERMANENT_REDIRECT->value
     ];
 
-    private function __construct(private int $status, private array $locations)
+    private function __construct(private int $status, private string $location, private bool $isAmbiguous)
     {
     }
 
     public static function from(ResponseInterface $response): Redirect
     {
+        $locations = array_unique($response->getHeader(Redirect::LOCATION));
+
         return new Redirect(
             status: $response->getStatusCode(),
-            locations: array_unique($response->getHeader(Redirect::LOCATION))
+            location: implode('', $locations),
+            isAmbiguous: count($locations) > 1
         );
     }
 
     public function targetOf(RequestInterface $request): UriReference
     {
-        return count($this->locations) === 1
-            ? UriReference::from(value: implode('', $this->locations))
-            : throw RedirectTargetRefused::ambiguous(request: $request);
+        return $this->isAmbiguous
+            ? throw RedirectTargetRefused::ambiguous(request: $request)
+            : UriReference::from(value: $this->location);
     }
 
     public function isFollowedBy(RequestInterface $request): bool
     {
         return in_array($this->status, Redirect::FOLLOWED_STATUSES, true)
-            && implode('', $this->locations) !== ''
+            && $this->location !== ''
             && ($this->turnsIntoGet(request: $request) || $request->getBody()->isSeekable());
     }
 

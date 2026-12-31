@@ -8,7 +8,7 @@ use Closure;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
-use TinyBlocks\Http\Internal\HeaderField;
+use TinyBlocks\Http\Internal\Client\DeferredHeaders;
 
 /**
  * PSR-18 decorator that sets headers on every outbound request, resolving each value at send time.
@@ -25,12 +25,7 @@ use TinyBlocks\Http\Internal\HeaderField;
  */
 final readonly class HeaderSettingClient implements ClientInterface
 {
-    /**
-     * @param ClientInterface $client The underlying client to delegate sends to.
-     * @param array<string, Closure(): ?string> $headerValues The header names, each mapped to the
-     *                                                        resolution producing its value.
-     */
-    private function __construct(private ClientInterface $client, private array $headerValues)
+    private function __construct(private ClientInterface $client, private DeferredHeaders $headers)
     {
     }
 
@@ -44,22 +39,11 @@ final readonly class HeaderSettingClient implements ClientInterface
      */
     public static function with(ClientInterface $client, array $headerValues): HeaderSettingClient
     {
-        return new HeaderSettingClient(client: $client, headerValues: $headerValues);
+        return new HeaderSettingClient(client: $client, headers: new DeferredHeaders(resolutions: $headerValues));
     }
 
     public function sendRequest(RequestInterface $request): ResponseInterface
     {
-        foreach ($this->headerValues as $name => $resolveValue) {
-            $value = $resolveValue();
-
-            if (is_null($value) || $value === '') {
-                continue;
-            }
-
-            $field = HeaderField::from(name: (string)$name, value: $value);
-            $request = $request->withHeader($field->name, $field->lines);
-        }
-
-        return $this->client->sendRequest($request);
+        return $this->client->sendRequest($this->headers->resolvedOn(request: $request));
     }
 }

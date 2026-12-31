@@ -4,17 +4,14 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Client\Transports;
 
-use InvalidArgumentException;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 use TinyBlocks\Http\Client\Request;
 use TinyBlocks\Http\Client\Response;
 use TinyBlocks\Http\Client\Transport;
-use TinyBlocks\Http\Exceptions\HttpNetworkFailed;
-use TinyBlocks\Http\Exceptions\HttpRequestInvalid;
-use TinyBlocks\Http\Exceptions\ResponseBodyIsIncomplete;
 use TinyBlocks\Http\Internal\Client\ClientDispatch;
+use TinyBlocks\Http\Internal\Client\RequestMessages;
 use TinyBlocks\Http\Internal\Client\ResponseReading;
 
 /**
@@ -33,10 +30,10 @@ use TinyBlocks\Http\Internal\Client\ResponseReading;
 final readonly class NetworkTransport implements Transport
 {
     private function __construct(
-        private RequestFactoryInterface&StreamFactoryInterface $factory,
         private ResponseReading $reading,
         private ClientDispatch $dispatch,
-        private ?int $maxBytes
+        private ?int $maxBytes,
+        private RequestMessages $messages
     ) {
     }
 
@@ -59,10 +56,10 @@ final readonly class NetworkTransport implements Transport
         ?int $maxBytes = null
     ): NetworkTransport {
         return new NetworkTransport(
-            factory: $factory,
             reading: ResponseReading::BUFFERED,
             dispatch: ClientDispatch::through(client: $client),
-            maxBytes: $maxBytes
+            maxBytes: $maxBytes,
+            messages: RequestMessages::builtBy(factory: $factory)
         );
     }
 
@@ -87,45 +84,18 @@ final readonly class NetworkTransport implements Transport
         ?int $maxBytes = null
     ): NetworkTransport {
         return new NetworkTransport(
-            factory: $factory,
             reading: ResponseReading::STREAMED,
             dispatch: ClientDispatch::through(client: $client),
-            maxBytes: $maxBytes
+            maxBytes: $maxBytes,
+            messages: RequestMessages::builtBy(factory: $factory)
         );
     }
 
     public function send(Request $request): Response
     {
-        try {
-            $psrRequest = $this->factory->createRequest($request->method()->value, $request->url());
-        } catch (InvalidArgumentException $exception) {
-            throw HttpRequestInvalid::from(
-                url: $request->url(),
-                method: $request->method(),
-                reason: $exception->getMessage(),
-                previous: $exception
-            );
-        }
-
-        $psrRequest = $request->headers()->applyTo(message: $psrRequest);
-
-        $body = $request->encodedBody();
-
-        if (!is_null($body)) {
-            $psrRequest = $psrRequest->withBody($this->factory->createStream($body));
-        }
-
+        $psrRequest = $this->messages->from(request: $request);
         $psrResponse = $this->dispatch->send(request: $request, psrRequest: $psrRequest);
 
-        try {
-            return $this->reading->read(maxBytes: $this->maxBytes, response: $psrResponse);
-        } catch (ResponseBodyIsIncomplete $exception) {
-            throw HttpNetworkFailed::from(
-                url: $request->url(),
-                method: $request->method(),
-                reason: $exception->getMessage(),
-                previous: $exception
-            );
-        }
+        return $this->reading->read(request: $request, maxBytes: $this->maxBytes, response: $psrResponse);
     }
 }

@@ -55,13 +55,7 @@ final readonly class Uri
      */
     public function only(array $keys): array
     {
-        $resolved = [];
-
-        foreach ($keys as $key) {
-            $resolved[$key] = $this->get(key: $key);
-        }
-
-        return $resolved;
+        return array_combine($keys, array_map(fn(string $key): Attribute => $this->get(key: $key), $keys));
     }
 
     /**

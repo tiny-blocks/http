@@ -18,7 +18,7 @@ final readonly class QueryString
 
     public static function from(#[SensitiveParameter] array $parameters): QueryString
     {
-        $fields = Resolution::through(objectForm: ObjectForm::FIELD)->resolve(value: $parameters);
+        $fields = Resolution::through(objectForm: ObjectForm::FIELD)->resolveFields(fields: $parameters);
 
         return new QueryString(value: http_build_query($fields, '', '&', PHP_QUERY_RFC3986));
     }

@@ -9,6 +9,9 @@ use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use TinyBlocks\Http\Internal\Client\Origin;
 use TinyBlocks\Http\Internal\Client\ReferencePath;
+use TinyBlocks\Http\Internal\ExactScalar;
+use TinyBlocks\Http\Internal\HeaderFields;
+use TinyBlocks\Http\Internal\LenientScalar;
 use TinyBlocks\Http\Internal\MaxAgeSeconds;
 
 final class StaticSurfaceTest extends TestCase
@@ -34,6 +37,9 @@ final class StaticSurfaceTest extends TestCase
         return [
             'Origin'          => ['surface' => Origin::class],
             'Reference path'  => ['surface' => ReferencePath::class],
+            'Exact scalar'    => ['surface' => ExactScalar::class],
+            'Header fields'   => ['surface' => HeaderFields::class],
+            'Lenient scalar'  => ['surface' => LenientScalar::class],
             'Max age seconds' => ['surface' => MaxAgeSeconds::class]
         ];
     }

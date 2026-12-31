@@ -11,7 +11,7 @@ namespace TinyBlocks\Http;
  */
 final readonly class CacheControl implements Headerable
 {
-    private function __construct(private array $directives)
+    private function __construct(private string $value)
     {
     }
 
@@ -23,17 +23,16 @@ final readonly class CacheControl implements Headerable
      */
     public static function fromResponseDirectives(ResponseCacheDirectives ...$directives): CacheControl
     {
-        $values = [];
+        $values = array_map(
+            static fn(ResponseCacheDirectives $directive): string => $directive->toString(),
+            $directives
+        );
 
-        foreach ($directives as $directive) {
-            $values[] = $directive->toString();
-        }
-
-        return new CacheControl(directives: $values);
+        return new CacheControl(value: implode(', ', $values));
     }
 
     public function toArray(): array
     {
-        return ['Cache-Control' => [implode(', ', $this->directives)]];
+        return ['Cache-Control' => [$this->value]];
     }
 }

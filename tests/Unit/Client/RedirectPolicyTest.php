@@ -237,6 +237,32 @@ final class RedirectPolicyTest extends TestCase
         $client->sendRequest($this->factory->createRequest('GET', 'https://api.example.com/v1/records'));
     }
 
+    public function testSendRequestWhenCredentialHeadersShareAKeyThenDropsAllOfThem(): void
+    {
+        /** @Given a network redirecting to another origin and then succeeding */
+        $this->network->answers(
+            $this->factory->createResponse(307)->withHeader('Location', 'https://other.example.com/v1/records'),
+            $this->factory->createResponse()
+        );
+
+        /** @And a client whose policy names credential headers twice, with a key in common */
+        $client = RedirectPolicy::upTo(maxHops: 5)
+            ->withCredentialHeaders(...['credential' => 'X-Api-Key', 'proof' => 'X-Proof'])
+            ->withCredentialHeaders(...['credential' => 'X-Signature'])
+            ->applyTo(client: $this->network, factory: $this->factory);
+
+        /** @When a request carrying all of them is sent */
+        $client->sendRequest(
+            $this->factory->createRequest('GET', 'https://api.example.com/v1/records')
+                ->withHeader('X-Proof', 'proof')
+                ->withHeader('X-Api-Key', 'key')
+                ->withHeader('X-Signature', 'signature')
+        );
+
+        /** @Then the other origin received none of them */
+        self::assertSame([], $this->network->requestAt(1)->withoutHeader('Host')->getHeaders());
+    }
+
     public function testSendRequestWhenHopsReachTheLimitThenReturnsTheFinalResponse(): void
     {
         /** @Given a network redirecting twice and then succeeding */
