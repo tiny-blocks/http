@@ -1316,13 +1316,14 @@ classify a failure in code of your own.
 
 #### withSleeper
 
-Replaces what waits between the attempts. The default, `SystemSleeper`, blocks the process. In a coroutine runtime, give
-it the pause functions of the runtime, such as the ones of `Swoole\Coroutine`:
+Replaces the `Sleeper` of [tiny-blocks/time](https://github.com/tiny-blocks/time) that waits between the attempts. The
+default, `TinyBlocks\Time\SystemSleeper`, blocks the process. In a coroutine runtime, give it the pause functions of the
+runtime, such as the ones of `Swoole\Coroutine`:
 
 ```php
 $pause = static fn(int $seconds): mixed => Coroutine::sleep($seconds);
 $shortPause = static fn(int $microseconds): mixed => Coroutine::sleep($microseconds / 1_000_000);
-$sleeper = Client\Resilience\SystemSleeper::using(pauseSeconds: $pause, pauseMicroseconds: $shortPause);
+$sleeper = SystemSleeper::using(pauseSeconds: $pause, pauseMicroseconds: $shortPause);
 ```
 
 In tests, give functions that do nothing, so a retry does not wait. Implement `Sleeper` for anything else.

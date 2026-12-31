@@ -33,8 +33,8 @@
         "psr/http-factory": "^1.1",
         "psr/http-message": "^2.0",
         "tiny-blocks/collection": "^2.10",
-        "tiny-blocks/mapper": "^3.6",
-        "tiny-blocks/time": "^2.12"
+        "tiny-blocks/mapper": "^3.7",
+        "tiny-blocks/time": "^2.13"
     },
     "require-dev": {
         "ergebnis/composer-normalize": "^2.59",

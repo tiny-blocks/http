@@ -32,7 +32,6 @@ parameters:
               - src/Internal/Client/JsonReading.php
               - src/Internal/Client/QueryString.php
               - src/Internal/Client/Redirect.php
-              - src/Internal/Client/Resilience/HttpDate.php
               - src/Internal/ControlCharacters.php
               - src/Internal/Encoding/JsonDocument.php
               - src/Internal/Forwarded/ElementLines.php

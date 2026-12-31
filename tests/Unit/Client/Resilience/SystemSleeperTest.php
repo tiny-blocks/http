@@ -11,7 +11,7 @@ use Test\TinyBlocks\Http\Unit\ScriptedClient;
 use TinyBlocks\Http\Client\Resilience\FixedDelay;
 use TinyBlocks\Http\Client\Resilience\RetryAfter;
 use TinyBlocks\Http\Client\Resilience\RetryingClient;
-use TinyBlocks\Http\Client\Resilience\SystemSleeper;
+use TinyBlocks\Time\SystemSleeper;
 
 final class SystemSleeperTest extends TestCase
 {

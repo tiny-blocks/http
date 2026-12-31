@@ -7,7 +7,6 @@ namespace TinyBlocks\Http\Client\Resilience;
 use Psr\Http\Message\ResponseInterface;
 use TinyBlocks\Http\Code;
 use TinyBlocks\Http\Exceptions\RetryAfterMaximumIsNegative;
-use TinyBlocks\Http\Internal\Client\Resilience\Microseconds;
 use TinyBlocks\Http\Internal\Client\Resilience\RetryAfterHeader;
 use TinyBlocks\Time\SystemWallClock;
 use TinyBlocks\Time\WallClock;
@@ -29,6 +28,8 @@ final readonly class RetryAfter
     private const array ANNOUNCING_STATUSES = [Code::TOO_MANY_REQUESTS->value, Code::SERVICE_UNAVAILABLE->value];
 
     private const int LONGEST_WAIT_SECONDS = 9223372036854;
+
+    private const int MICROSECONDS_PER_SECOND = 1000000;
 
     private function __construct(private WallClock $clock, private int $maxSeconds)
     {
@@ -84,7 +85,9 @@ final readonly class RetryAfter
                 ->secondsFrom(clock: $this->clock)
             : null;
 
-        return is_null($seconds) ? null : (min(max(0, $seconds), $this->maxSeconds) * Microseconds::PER_SECOND);
+        return is_null($seconds)
+            ? null
+            : (min(max(0, $seconds), $this->maxSeconds) * RetryAfter::MICROSECONDS_PER_SECOND);
     }
 
     /**

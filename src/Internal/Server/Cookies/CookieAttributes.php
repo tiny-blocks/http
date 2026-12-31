@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http\Internal\Server\Cookies;
 
-use DateTimeImmutable;
 use DateTimeInterface;
-use DateTimeZone;
 use TinyBlocks\Http\Internal\MaxAgeSeconds;
 use TinyBlocks\Http\MaxAge;
 use TinyBlocks\Http\SameSite;
+use TinyBlocks\Time\Instant;
 
 final readonly class CookieAttributes
 {
@@ -17,7 +16,6 @@ final readonly class CookieAttributes
         'Max-Age' => 'Max-Age=0',
         'Expires' => 'Expires=Thu, 01 Jan 1970 00:00:00 GMT'
     ];
-    private const string EXPIRES_FORMAT = 'D, d M Y H:i:s \G\M\T';
     private const array ABSENT_IN_HEADER_ORDER = [
         'Max-Age'     => null,
         'Expires'     => null,
@@ -101,12 +99,11 @@ final readonly class CookieAttributes
     public function withExpires(DateTimeInterface $expires): CookieAttributes
     {
         $template = 'Expires=%s';
-        $expiresInUtc = DateTimeImmutable::createFromInterface($expires)->setTimezone(new DateTimeZone('UTC'));
 
         return new CookieAttributes(attributes: [
             ...$this->attributes,
             'Max-Age' => null,
-            'Expires' => sprintf($template, $expiresInUtc->format(CookieAttributes::EXPIRES_FORMAT))
+            'Expires' => sprintf($template, Instant::fromDateTime(dateTime: $expires)->toHttpDate())
         ]);
     }
 

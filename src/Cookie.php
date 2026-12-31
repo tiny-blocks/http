@@ -15,6 +15,7 @@ use TinyBlocks\Http\Internal\Server\Cookies\CookieDomain;
 use TinyBlocks\Http\Internal\Server\Cookies\CookieName;
 use TinyBlocks\Http\Internal\Server\Cookies\CookiePath;
 use TinyBlocks\Http\Internal\Server\Cookies\CookieValue;
+use TinyBlocks\Time\Exceptions\InvalidInstant;
 
 /**
  * HTTP Set-Cookie header value carrying a name, value, and optional attributes.
@@ -202,6 +203,7 @@ final readonly class Cookie implements Headerable
      *
      * @param DateTimeInterface $expires The replacement expiration timestamp, normalized to UTC.
      * @return Cookie A new instance carrying the replaced <code>Expires</code> and no <code>Max-Age</code>.
+     * @throws InvalidInstant If the timestamp falls after the year 9999, which an HTTP date cannot write.
      * @see https://www.rfc-editor.org/rfc/rfc6265#section-4.1.2.2
      */
     public function withExpires(DateTimeInterface $expires): Cookie

@@ -15,6 +15,7 @@ use TinyBlocks\Http\Exceptions\CookieNameIsInvalid;
 use TinyBlocks\Http\Exceptions\CookiePathIsInvalid;
 use TinyBlocks\Http\Exceptions\CookieValueIsInvalid;
 use TinyBlocks\Http\SameSite;
+use TinyBlocks\Time\Exceptions\InvalidInstant;
 
 final class CookieTest extends TestCase
 {
@@ -203,6 +204,18 @@ final class CookieTest extends TestCase
         /** @Then the path is still there */
         $expected = 'session=abc; Expires=Tue, 15 Jan 2030 12:00:00 GMT; Path=/account';
         self::assertSame(['Set-Cookie' => [$expected]], $updated->toArray());
+    }
+
+    public function testWithExpiresWhenTheYearHasFiveDigitsThenThrowsInvalidInstant(): void
+    {
+        /** @Given a cookie */
+        $cookie = Cookie::create(name: 'session', value: 'abc');
+
+        /** @Then a date no browser reads is refused */
+        $this->expectException(InvalidInstant::class);
+
+        /** @When Expires is set to a year past 9999 */
+        $cookie->withExpires(expires: new DateTimeImmutable('@253402300800'));
     }
 
     public function testCreateWhenInvalidNameGivenThenCookieNameIsInvalid(): void
