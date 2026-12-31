@@ -19,13 +19,7 @@ final readonly class Grammar
     {
         preg_match_all($this->tokenPattern, $value, $tokens, Grammar::FLAGS);
 
-        $covered = 0;
-
-        foreach ($tokens as $token) {
-            $covered += strlen($token[0]);
-        }
-
-        return $covered === strlen($value) ? $tokens : throw ForwardedIsInvalid::syntax();
+        return implode('', array_column($tokens, 0)) === $value ? $tokens : throw ForwardedIsInvalid::syntax();
     }
 
     public function tokensOfEach(#[SensitiveParameter] array $values): array

@@ -7,6 +7,7 @@ namespace TinyBlocks\Http\Client\Resilience;
 use Psr\Http\Message\ResponseInterface;
 use TinyBlocks\Http\Code;
 use TinyBlocks\Http\Exceptions\RetryAfterMaximumIsNegative;
+use TinyBlocks\Http\Internal\Client\Resilience\LongestWait;
 use TinyBlocks\Http\Internal\Client\Resilience\RetryAfterHeader;
 use TinyBlocks\Time\SystemWallClock;
 use TinyBlocks\Time\WallClock;
@@ -27,11 +28,7 @@ final readonly class RetryAfter
 
     private const array ANNOUNCING_STATUSES = [Code::TOO_MANY_REQUESTS->value, Code::SERVICE_UNAVAILABLE->value];
 
-    private const int LONGEST_WAIT_SECONDS = 9223372036854;
-
-    private const int MICROSECONDS_PER_SECOND = 1000000;
-
-    private function __construct(private WallClock $clock, private int $maxSeconds)
+    private function __construct(private WallClock $clock, private LongestWait $longestWait)
     {
     }
 
@@ -49,13 +46,7 @@ final readonly class RetryAfter
      */
     public static function upTo(int $seconds): RetryAfter
     {
-        if ($seconds < 0) {
-            throw RetryAfterMaximumIsNegative::for(seconds: $seconds);
-        }
-
-        $maxSeconds = min($seconds, RetryAfter::LONGEST_WAIT_SECONDS);
-
-        return new RetryAfter(clock: new SystemWallClock(), maxSeconds: $maxSeconds);
+        return new RetryAfter(clock: new SystemWallClock(), longestWait: LongestWait::of(seconds: $seconds));
     }
 
     /**
@@ -80,14 +71,14 @@ final readonly class RetryAfter
      */
     public function delayFor(ResponseInterface $response): ?int
     {
-        $seconds = $this->covers(response: $response)
-            ? RetryAfterHeader::from(value: $response->getHeaderLine(RetryAfter::HEADER))
-                ->secondsFrom(clock: $this->clock)
-            : null;
+        if (!$this->covers(response: $response)) {
+            return null;
+        }
 
-        return is_null($seconds)
-            ? null
-            : (min(max(0, $seconds), $this->maxSeconds) * RetryAfter::MICROSECONDS_PER_SECOND);
+        $header = RetryAfterHeader::from(value: $response->getHeaderLine(RetryAfter::HEADER));
+        $seconds = $header->secondsFrom(clock: $this->clock);
+
+        return is_null($seconds) ? null : $this->longestWait->microsecondsFor(seconds: $seconds);
     }
 
     /**
@@ -98,6 +89,6 @@ final readonly class RetryAfter
      */
     public function withClock(WallClock $clock): RetryAfter
     {
-        return new RetryAfter(clock: $clock, maxSeconds: $this->maxSeconds);
+        return new RetryAfter(clock: $clock, longestWait: $this->longestWait);
     }
 }

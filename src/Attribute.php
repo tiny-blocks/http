@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace TinyBlocks\Http;
 
+use TinyBlocks\Http\Internal\ExactScalar;
+use TinyBlocks\Http\Internal\LenientScalar;
+
 /**
  * Typed wrapper around a scalar or array value extracted from an HTTP message.
  *
@@ -49,10 +52,7 @@ final readonly class Attribute
      */
     public function toArray(): array
     {
-        return match (true) {
-            is_array($this->value) => $this->value,
-            default                => []
-        };
+        return is_array($this->value) ? $this->value : [];
     }
 
     /**
@@ -62,10 +62,7 @@ final readonly class Attribute
      */
     public function toFloat(): float
     {
-        return match (true) {
-            is_scalar($this->value) => (float)$this->value,
-            default                 => 0.00
-        };
+        return is_scalar($this->value) ? (float)$this->value : 0.00;
     }
 
     /**
@@ -78,13 +75,7 @@ final readonly class Attribute
      */
     public function toString(): string
     {
-        if (is_float($this->value) && is_finite($this->value)) {
-            $template = '%.*H';
-
-            return sprintf($template, -1, $this->value);
-        }
-
-        return is_scalar($this->value) ? (string)$this->value : '';
+        return LenientScalar::toText(value: $this->value);
     }
 
     /**
@@ -94,10 +85,7 @@ final readonly class Attribute
      */
     public function toBoolean(): bool
     {
-        return match (true) {
-            is_scalar($this->value) => (bool)$this->value,
-            default                 => false
-        };
+        return is_scalar($this->value) ? (bool)$this->value : false;
     }
 
     /**
@@ -116,17 +104,7 @@ final readonly class Attribute
      */
     public function toInteger(): int
     {
-        if (!is_scalar($this->value)) {
-            return 0;
-        }
-
-        $exact = filter_var($this->value, FILTER_VALIDATE_INT);
-
-        return match (true) {
-            is_int($exact)                         => $exact,
-            abs((float)$this->value) < PHP_INT_MAX => (int)$this->value,
-            default                                => ($this->toIntegerOrNull() ?? 0)
-        };
+        return LenientScalar::toInteger(value: $this->value);
     }
 
     /**
@@ -149,9 +127,7 @@ final readonly class Attribute
      */
     public function toFloatOrNull(): ?float
     {
-        $number = is_string($this->value) ? filter_var($this->value, FILTER_VALIDATE_FLOAT) : $this->value;
-
-        return (is_int($number) || is_float($number)) && is_finite($number) ? $number : null;
+        return ExactScalar::toFloat(value: $this->value);
     }
 
     /**
@@ -181,13 +157,7 @@ final readonly class Attribute
      */
     public function toBooleanOrNull(): ?bool
     {
-        $isWritten = is_int($this->value) || (is_string($this->value) && trim($this->value) !== '');
-
-        return match (true) {
-            is_bool($this->value) => $this->value,
-            $isWritten            => filter_var($this->value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE),
-            default               => null
-        };
+        return ExactScalar::toBoolean(value: $this->value);
     }
 
     /**
@@ -202,13 +172,6 @@ final readonly class Attribute
      */
     public function toIntegerOrNull(): ?int
     {
-        $number = is_string($this->value) ? filter_var($this->value, FILTER_VALIDATE_INT) : $this->value;
-        $isWhole = is_float($number) && fmod($number, 1.0) === 0.0;
-
-        return match (true) {
-            is_int($number)                                             => $number,
-            $isWhole && $number >= PHP_INT_MIN && $number < PHP_INT_MAX => (int)$number,
-            default                                                     => null
-        };
+        return ExactScalar::toInteger(value: $this->value);
     }
 }

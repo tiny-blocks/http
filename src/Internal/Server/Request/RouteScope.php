@@ -12,15 +12,13 @@ final readonly class RouteScope
 
     private const array ALTERNATIVES = ['_route_params', 'route', 'routing', 'routeResult', 'routeInfo'];
 
-    private function __construct(private array $alternatives, private string $attributeName)
+    private function __construct(private string $attributeName)
     {
     }
 
     public static function of(string $attributeName): RouteScope
     {
-        $alternatives = $attributeName === RouteScope::DEFAULT ? RouteScope::ALTERNATIVES : [];
-
-        return new RouteScope(alternatives: $alternatives, attributeName: $attributeName);
+        return new RouteScope(attributeName: $attributeName);
     }
 
     public function valueOf(string $key, ServerRequestInterface $request): mixed
@@ -31,7 +29,9 @@ final readonly class RouteScope
             return $attribute;
         }
 
-        foreach ([$this->attributeName, ...$this->alternatives] as $attributeName) {
+        $alternatives = $this->attributeName === RouteScope::DEFAULT ? RouteScope::ALTERNATIVES : [];
+
+        foreach ([$this->attributeName, ...$alternatives] as $attributeName) {
             $parameters = RouteParameters::from(attribute: $request->getAttribute($attributeName));
 
             if (!$parameters->isEmpty()) {

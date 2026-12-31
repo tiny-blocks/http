@@ -9,6 +9,7 @@ use SensitiveParameter;
 use Stringable;
 use TinyBlocks\Http\ContentType;
 use TinyBlocks\Http\Exceptions\HeaderNameIsInvalid;
+use TinyBlocks\Http\Exceptions\HeaderValueIsInvalid;
 use TinyBlocks\Http\Exceptions\RequestBodyIsNotEncodable;
 use TinyBlocks\Http\Headers;
 use TinyBlocks\Http\Internal\Client\BodyEncoding;
@@ -252,6 +253,8 @@ final readonly class Request
      * @param string $name The header name.
      * @param string $value The replacement or new header value.
      * @return Request A new instance carrying the updated header.
+     * @throws HeaderNameIsInvalid If the name violates RFC 9110 token rules.
+     * @throws HeaderValueIsInvalid If the value contains a forbidden control character.
      */
     public function withHeader(string $name, #[SensitiveParameter] string $value): Request
     {

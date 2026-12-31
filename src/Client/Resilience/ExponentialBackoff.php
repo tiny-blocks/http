@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace TinyBlocks\Http\Client\Resilience;
 
 use Random\Randomizer;
+use TinyBlocks\Http\Internal\Client\Resilience\DoublingDelay;
 
 /**
  * Backoff that doubles a base delay of 100 milliseconds on every attempt and spreads it with random jitter.
@@ -18,10 +19,6 @@ use Random\Randomizer;
  */
 final readonly class ExponentialBackoff implements Backoff
 {
-    private const int JITTER_PERCENT = 30;
-    private const int LONGEST_EXPONENT = 41;
-    private const int BASE_MICROSECONDS = 100000;
-
     private function __construct(private Randomizer $randomizer)
     {
     }
@@ -39,10 +36,6 @@ final readonly class ExponentialBackoff implements Backoff
 
     public function delayFor(int $attempt): int
     {
-        $exponent = min(max(0, ($attempt - 1)), ExponentialBackoff::LONGEST_EXPONENT);
-        $exponential = (ExponentialBackoff::BASE_MICROSECONDS * (2 ** $exponent));
-        $spread = intdiv(($exponential * ExponentialBackoff::JITTER_PERCENT), 100);
-
-        return ($exponential + $this->randomizer->getInt(-$spread, $spread));
+        return DoublingDelay::of(attempt: $attempt)->jitteredBy(randomizer: $this->randomizer);
     }
 }

@@ -21,47 +21,33 @@ parameters:
         # The same untyped arrays give mixed values to typed parameters.
         - identifier: argument.type
           paths:
-              - src/CacheControl.php
-              - src/Client/HeaderSettingClient.php
               - src/Cookie.php
-              - src/ForwardedNode.php
               - src/Headers.php
-              - src/Internal/Client/BodyEncoding.php
-              - src/Internal/Client/DecodedContent.php
+              - src/Internal/Client/DeferredHeaders.php
               - src/Internal/Client/DroppedHeaders.php
-              - src/Internal/Client/JsonReading.php
-              - src/Internal/Client/QueryString.php
-              - src/Internal/Client/Redirect.php
               - src/Internal/ControlCharacters.php
               - src/Internal/Encoding/JsonDocument.php
               - src/Internal/Forwarded/ElementLines.php
               - src/Internal/Forwarded/Grammar.php
               - src/Internal/Forwarded/Parameters.php
               - src/Internal/HeaderField.php
-              - src/Internal/Server/Request/RouteScope.php
               - src/Internal/Server/Response/ResponseHeaders.php
               - src/Internal/Server/Response/ResponseStatus.php
               - src/Internal/Stream/BufferedStream.php
-              - src/Link.php
-              - src/Server/Request.php
               - tests/*
         # PHPDoc is prohibited on private constructors and inside Internal/ and tests/, so their arrays carry no element type.
         - identifier: missingType.iterableValue
           paths:
               - src/Body.php
-              - src/CacheControl.php
               - src/Client/Request.php
               - src/Client/Transports/InMemoryTransport.php
               - src/Headers.php
-              - src/Link.php
               - src/Server/Decoded/QueryParameters.php
               - src/Internal/*
               - tests/*
         # The elements are the pairs that Grammar extracted, held in an untyped array.
         - identifier: offsetAccess.nonOffsetAccessible
-          paths:
-              - src/Internal/Forwarded/ElementLines.php
-              - src/Internal/Forwarded/Parameters.php
+          path: src/Internal/Forwarded/Parameters.php
         # PHPDoc is prohibited inside tests/; generic IteratorAggregate types are unspecified by design.
         - identifier: missingType.generics
           path: tests/Models/Products.php
@@ -80,4 +66,12 @@ parameters:
         # PHPStan knows all Code enum values are <= 511, making the upper-bound comparison always true.
         - identifier: smallerOrEqual.alwaysTrue
           path: src/Code.php
+        # The code of src/Internal/ and the private members carry no PHPDoc, so the types of their iterables,
+        # generics, and mixed values are not known to the analyzer.
+        - identifier: callable.nonCallable
+          paths:
+            - src/Internal/Client/DeferredHeaders.php
+        - identifier: missingType.generics
+          paths:
+            - src/Internal/Encoding/ResolvedObjects.php
     reportUnmatchedIgnoredErrors: true

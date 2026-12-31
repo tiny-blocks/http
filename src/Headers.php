@@ -8,8 +8,8 @@ use Psr\Http\Message\MessageInterface;
 use SensitiveParameter;
 use TinyBlocks\Http\Exceptions\HeaderNameIsInvalid;
 use TinyBlocks\Http\Exceptions\HeaderValueIsInvalid;
-use TinyBlocks\Http\Internal\GivenHeader;
 use TinyBlocks\Http\Internal\HeaderField;
+use TinyBlocks\Http\Internal\HeaderFields;
 
 /**
  * Case-insensitive collection of HTTP headers represented as a name-to-value map.
@@ -34,20 +34,12 @@ final readonly class Headers
      *
      * @param Headerable ...$headers The Headerable contributors merged into the result.
      * @return Headers A Headers carrying every entry from the supplied contributors.
+     * @throws HeaderNameIsInvalid If the name of an entry violates RFC 9110 token rules.
+     * @throws HeaderValueIsInvalid If the value of an entry contains a forbidden control character.
      */
     public static function from(Headerable ...$headers): Headers
     {
-        $given = [];
-
-        foreach ($headers as $header) {
-            foreach ($header->toArray() as $name => $value) {
-                $entry = GivenHeader::from(name: (string)$name, value: $value);
-                $key = $entry->key;
-                $given[$key] = $entry->overriding(existing: ($given[$key] ?? null));
-            }
-        }
-
-        return new Headers(fields: array_map(static fn(GivenHeader $entry): HeaderField => $entry->toField(), $given));
+        return new Headers(fields: HeaderFields::from(...$headers));
     }
 
     /**
@@ -73,15 +65,7 @@ final readonly class Headers
      */
     public static function fromArray(#[SensitiveParameter] array $entries): Headers
     {
-        $fields = [];
-
-        foreach ($entries as $name => $value) {
-            $field = HeaderField::folded(name: (string)$name, value: $value);
-            $key = $field->key;
-            $fields[$key] = $field->replacing(existing: ($fields[$key] ?? null));
-        }
-
-        return new Headers(fields: $fields);
+        return new Headers(fields: HeaderFields::fromArray(entries: $entries));
     }
 
     /**
@@ -92,10 +76,12 @@ final readonly class Headers
      *
      * @param MessageInterface $message The PSR-7 message providing the headers.
      * @return Headers A Headers carrying each header from the message, with multi-value entries folded.
+     * @throws HeaderNameIsInvalid If the name of a header violates RFC 9110 token rules.
+     * @throws HeaderValueIsInvalid If the value of a header contains a forbidden control character.
      */
     public static function fromMessage(MessageInterface $message): Headers
     {
-        return Headers::fromArray(entries: $message->getHeaders());
+        return new Headers(fields: HeaderFields::fromArray(entries: $message->getHeaders()));
     }
 
     /**

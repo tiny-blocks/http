@@ -93,6 +93,10 @@ final class AttemptOutcomeTest extends TestCase
                 'message'  => 'Connection refused for "https://timeout.example.com/orders".',
                 'expected' => AttemptOutcome::CONNECTION_RESET
             ],
+            'Words running into a URL are a broken socket' => [
+                'message'  => 'Connection timed out://127.0.0.1/orders',
+                'expected' => AttemptOutcome::CONNECTION_RESET
+            ],
             'Any other message classifies a broken socket' => [
                 'message'  => 'cURL error 56: Connection reset by peer',
                 'expected' => AttemptOutcome::CONNECTION_RESET

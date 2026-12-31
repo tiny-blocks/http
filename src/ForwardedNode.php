@@ -6,7 +6,7 @@ namespace TinyBlocks\Http;
 
 use SensitiveParameter;
 use TinyBlocks\Http\Exceptions\ForwardedIsInvalid;
-use TinyBlocks\Http\Internal\Forwarded\NodePort;
+use TinyBlocks\Http\Internal\Forwarded\Node;
 
 /**
  * Node of a Forwarded header: an IP address, <code>unknown</code>, or an obfuscated identifier, with an optional port.
@@ -18,12 +18,7 @@ use TinyBlocks\Http\Internal\Forwarded\NodePort;
  */
 final readonly class ForwardedNode
 {
-    private const string PATTERN = '/^(?<name>(?|(?<address>[\d.]+)|\[(?<address>[\da-f.]*:[\da-f:.]*)\])'
-        . '|unknown|_[\w.\-]+)(?<port>(?::(?:\d{1,5}|_[\w.\-]+))?)$/iD';
-    private const string UNKNOWN = 'unknown';
-    private const string OBFUSCATED_PREFIX = '_';
-
-    private function __construct(private string $name, private NodePort $port)
+    private function __construct(private Node $node)
     {
     }
 
@@ -36,13 +31,7 @@ final readonly class ForwardedNode
      */
     public static function of(#[SensitiveParameter] string $address): ForwardedNode
     {
-        if (filter_var($address, FILTER_VALIDATE_IP) === false) {
-            throw ForwardedIsInvalid::node();
-        }
-
-        $template = str_contains($address, ':') ? '[%s]' : '%s';
-
-        return ForwardedNode::from(value: sprintf($template, $address));
+        return new ForwardedNode(node: Node::of(address: $address));
     }
 
     /**
@@ -55,15 +44,7 @@ final readonly class ForwardedNode
      */
     public static function from(#[SensitiveParameter] string $value): ForwardedNode
     {
-        if (preg_match(ForwardedNode::PATTERN, $value, $parts, PREG_UNMATCHED_AS_NULL) !== 1) {
-            throw ForwardedIsInvalid::node();
-        }
-
-        if (!is_null($parts['address']) && filter_var($parts['address'], FILTER_VALIDATE_IP) === false) {
-            throw ForwardedIsInvalid::node();
-        }
-
-        return new ForwardedNode(name: $parts['name'], port: NodePort::from(suffix: $parts['port']));
+        return new ForwardedNode(node: Node::from(value: $value));
     }
 
     /**
@@ -73,7 +54,7 @@ final readonly class ForwardedNode
      */
     public function port(): ?int
     {
-        return $this->port->toInteger();
+        return $this->node->port();
     }
 
     /**
@@ -83,7 +64,7 @@ final readonly class ForwardedNode
      */
     public function address(): ?string
     {
-        return filter_var(trim($this->name, '[]'), FILTER_VALIDATE_IP, FILTER_NULL_ON_FAILURE);
+        return $this->node->address();
     }
 
     /**
@@ -93,9 +74,7 @@ final readonly class ForwardedNode
      */
     public function toString(): string
     {
-        $template = '%s%s';
-
-        return sprintf($template, $this->name, $this->port->toString());
+        return $this->node->toString();
     }
 
     /**
@@ -107,9 +86,7 @@ final readonly class ForwardedNode
      */
     public function withPort(int $port): ForwardedNode
     {
-        $template = '%s:%d';
-
-        return ForwardedNode::from(value: sprintf($template, $this->name, $port));
+        return new ForwardedNode(node: $this->node->withPort(port: $port));
     }
 
     /**
@@ -119,7 +96,7 @@ final readonly class ForwardedNode
      */
     public function isUnknown(): bool
     {
-        return strtolower($this->name) === ForwardedNode::UNKNOWN;
+        return $this->node->isUnknown();
     }
 
     /**
@@ -129,6 +106,6 @@ final readonly class ForwardedNode
      */
     public function isObfuscated(): bool
     {
-        return str_starts_with($this->name, ForwardedNode::OBFUSCATED_PREFIX);
+        return $this->node->isObfuscated();
     }
 }

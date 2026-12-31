@@ -49,13 +49,12 @@ final readonly class DroppedHeaders
 
     public function with(string ...$names): DroppedHeaders
     {
-        $dropped = $this->names;
+        $dropped = array_map(
+            static fn(string $name): string => HeaderField::from(name: $name, value: [])->name,
+            array_values($names)
+        );
 
-        foreach ($names as $name) {
-            $dropped[] = HeaderField::from(name: $name, value: [])->name;
-        }
-
-        return new DroppedHeaders(names: $dropped);
+        return new DroppedHeaders(names: [...$this->names, ...$dropped]);
     }
 
     public function leftOutOf(Headers $headers): Headers

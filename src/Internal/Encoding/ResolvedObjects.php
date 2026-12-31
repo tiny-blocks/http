@@ -9,7 +9,6 @@ use Throwable;
 
 final readonly class ResolvedObjects
 {
-    /** @param SplObjectStorage<object, mixed> $forms */
     private function __construct(private SplObjectStorage $forms, private ObjectForm $objectForm)
     {
     }

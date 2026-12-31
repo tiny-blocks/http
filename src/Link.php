@@ -6,6 +6,7 @@ namespace TinyBlocks\Http;
 
 use SensitiveParameter;
 use TinyBlocks\Http\Exceptions\LinkUriIsInvalid;
+use TinyBlocks\Http\Internal\LinkValue;
 
 /**
  * RFC 8288 Link header carrying one or more web links, each pairing a target URI with a relation type.
@@ -14,7 +15,7 @@ use TinyBlocks\Http\Exceptions\LinkUriIsInvalid;
  */
 final readonly class Link implements Headerable
 {
-    private function __construct(private array $links)
+    private function __construct(private string $value)
     {
     }
 
@@ -28,7 +29,7 @@ final readonly class Link implements Headerable
      */
     public static function to(#[SensitiveParameter] string $uri, LinkRelation $relation): Link
     {
-        return new Link(links: [])->and(uri: $uri, relation: $relation);
+        return new Link(value: LinkValue::from(uri: $uri, relation: $relation)->toString());
     }
 
     /**
@@ -41,18 +42,14 @@ final readonly class Link implements Headerable
      */
     public function and(#[SensitiveParameter] string $uri, LinkRelation $relation): Link
     {
-        if (trim($uri) === '' || preg_match('/[\r\n<>]/', $uri) === 1) {
-            throw LinkUriIsInvalid::for(uri: $uri);
-        }
+        $template = '%s, %s';
+        $added = LinkValue::from(uri: $uri, relation: $relation);
 
-        $template = '<%s>; rel="%s"';
-        $link = sprintf($template, $uri, $relation->value);
-
-        return new Link(links: [...$this->links, $link]);
+        return new Link(value: sprintf($template, $this->value, $added->toString()));
     }
 
     public function toArray(): array
     {
-        return ['Link' => [implode(', ', $this->links)]];
+        return ['Link' => [$this->value]];
     }
 }

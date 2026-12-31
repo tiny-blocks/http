@@ -244,6 +244,8 @@ Returns all the headers as [Headers](#headers).
 $request->headers()->has(name: 'X-Trace-Id'); # true
 ```
 
+Raises `HeaderNameIsInvalid` or `HeaderValueIsInvalid` when a header of the request is not valid.
+
 #### Server\Request::cookie
 
 Returns one cookie as an [Attribute](#attribute), or `null` when it is absent. Names are case-sensitive, and PHP
@@ -274,13 +276,26 @@ The result of [Server\Request::decode](#serverrequestdecode), in `TinyBlocks\Htt
 
 Creates it from a [Uri](#uri) and a [Body](#body). [Server\Request::decode](#serverrequestdecode) does it for you.
 
+```php
+$paid = DecodedRequest::from(uri: $request->uri(), body: Body::fromArray(data: ['status' => 'paid']));
+$paid->body()->get(key: 'status')->toString(); # paid
+```
+
 #### DecodedRequest::uri
 
 Returns the [Uri](#uri) of the request.
 
+```php
+$decoded->uri()->route()->get(key: 'id')->toString(); # 42
+```
+
 #### DecodedRequest::body
 
 Returns the [Body](#body) of the request.
+
+```php
+$decoded->body()->toArray(); # ['amount' => 12.5]
+```
 
 ### Uri
 
@@ -292,6 +307,10 @@ The route parameters are read from the PSR-7 attributes where common routers put
 #### Uri::from
 
 Creates it from a PSR-7 server request. [Server\Request::uri](#serverrequesturi) does it for you.
+
+```php
+Uri::from(request: $psrRequest)->toString(); # /orders/42/charges
+```
 
 #### Uri::route
 
@@ -325,6 +344,10 @@ $request->uri()->route()->only(keys: ['id', 'slug'])['id']->toString(); # 42
 
 Returns the [QueryParameters](#queryparameters), the same as [Server\Request::query](#serverrequestquery).
 
+```php
+$request->uri()->queryParameters()->toArray(); # ['notify' => '1']
+```
+
 #### Uri::toString
 
 Returns the complete URI.
@@ -340,6 +363,11 @@ The query of a received request, in `TinyBlocks\Http\Server\Decoded`.
 #### QueryParameters::from
 
 Creates it from a PSR-7 server request. [Server\Request::query](#serverrequestquery) does it for you.
+
+```php
+$search = $psrRequest->withQueryParams(['status' => 'paid', 'page' => '2']);
+QueryParameters::from(request: $search)->get(key: 'page')->toInteger(); # 2
+```
 
 #### QueryParameters::get
 
@@ -374,12 +402,21 @@ Body::fromArray(data: ['id' => 42])->get(key: 'id')->toInteger(); # 42
 Creates a body from the JSON of a PSR-7 response that did not come through this library. Content that is not a JSON
 object or list gives an empty body. The stream is left open.
 
+```php
+$psrResponse = new GuzzleHttp\Psr7\Response(200, [], '{"status":"paid"}');
+Body::fromResponse(response: $psrResponse)->get(key: 'status')->toString(); # paid
+```
+
 It reads up to 16 MiB, or up to `maxBytes`. Raises `ResponseBodyTooLarge` for a larger one, `ResponseStreamIsClosed`
 when the stream was closed, and `ResponseBodyIsIncomplete` when the connection fails.
 
 #### Body::fromServerRequest
 
 Creates a body from a PSR-7 server request, by the rules of [Server\Request](#serverrequest).
+
+```php
+Body::fromServerRequest(request: $psrRequest)->get(key: 'amount')->toFloat(); # 12.5
+```
 
 Raises `RequestBodyIsIncomplete` when the stream fails or was closed.
 
@@ -598,9 +635,18 @@ Creates a 200 response.
 
 Creates a 201 response.
 
+```php
+$created = Server\Response::created(body: ['id' => 'ch_1'])->withHeader('Location', '/charges/ch_1');
+$created->getHeaderLine('Location'); # /charges/ch_1
+```
+
 #### Server\Response::accepted
 
 Creates a 202 response.
+
+```php
+Server\Response::accepted(body: ['job' => 'export-7', 'status' => 'queued'])->getStatusCode(); # 202
+```
 
 #### Server\Response::noContent
 
@@ -614,13 +660,27 @@ Server\Response::noContent()->getStatusCode(); # 204
 
 Creates a 400 response.
 
+```php
+(string)Server\Response::badRequest(body: ['error' => 'The JSON is malformed.'])->getBody();
+# {"error":"The JSON is malformed."}
+```
+
 #### Server\Response::unauthorized
 
 Creates a 401 response.
 
+```php
+$expired = Server\Response::unauthorized(body: ['error' => 'The token has expired.']);
+$expired->withHeader('WWW-Authenticate', 'Bearer')->getHeaderLine('WWW-Authenticate'); # Bearer
+```
+
 #### Server\Response::forbidden
 
 Creates a 403 response.
+
+```php
+Server\Response::forbidden(body: ['error' => 'Only the owner can cancel this order.'])->getReasonPhrase(); # Forbidden
+```
 
 #### Server\Response::notFound
 
@@ -634,21 +694,43 @@ Creates a 404 response.
 
 Creates a 409 response.
 
+```php
+Server\Response::conflict(body: ['error' => 'The order was already paid.'])->getStatusCode(); # 409
+```
+
 #### Server\Response::unprocessableEntity
 
 Creates a 422 response.
+
+```php
+$refused = Server\Response::unprocessableEntity(body: ['errors' => ['amount' => 'Must be positive.']]);
+(string)$refused->getBody(); # {"errors":{"amount":"Must be positive."}}
+```
 
 #### Server\Response::internalServerError
 
 Creates a 500 response.
 
+```php
+Server\Response::internalServerError(body: ['error' => 'Unexpected failure.'])->getStatusCode(); # 500
+```
+
 #### Server\Response::badGateway
 
 Creates a 502 response.
 
+```php
+Server\Response::badGateway(body: ['error' => 'The card processor did not answer.'])->getReasonPhrase(); # Bad Gateway
+```
+
 #### Server\Response::serviceUnavailable
 
 Creates a 503 response.
+
+```php
+$maintenance = Server\Response::serviceUnavailable(body: ['error' => 'Back in two minutes.']);
+$maintenance->withHeader('Retry-After', '120')->getHeaderLine('Retry-After'); # 120
+```
 
 ### Server\Responses
 
@@ -670,25 +752,53 @@ It is a [Headerable](#headerable). Every method that creates one takes the `char
 
 Creates the type `application/json`.
 
+```php
+ContentType::applicationJson(charset: Charset::UTF_8)->toString(); # application/json; charset=utf-8
+```
+
 #### ContentType::applicationPdf
 
 Creates the type `application/pdf`.
+
+```php
+$invoice = Server\Response::ok('%PDF-1.7 ...', ContentType::applicationPdf());
+$invoice->getHeaderLine('Content-Type'); # application/pdf
+```
 
 #### ContentType::applicationOctetStream
 
 Creates the type `application/octet-stream`, for binary data.
 
+```php
+$backup = Server\Response::ok("\x1F\x8B\x08", ContentType::applicationOctetStream());
+$backup->getHeaderLine('Content-Type'); # application/octet-stream
+```
+
 #### ContentType::applicationFormUrlencoded
 
 Creates the type `application/x-www-form-urlencoded`.
+
+```php
+Headers::from(ContentType::applicationFormUrlencoded())->toArray();
+# ['Content-Type' => 'application/x-www-form-urlencoded']
+```
 
 #### ContentType::textHtml
 
 Creates the type `text/html`.
 
+```php
+ContentType::textHtml(charset: Charset::ISO_8859_1)->toString(); # text/html; charset=iso-8859-1
+```
+
 #### ContentType::textPlain
 
 Creates the type `text/plain`.
+
+```php
+$robots = Server\Response::ok('User-agent: *', ContentType::textPlain());
+$robots->getHeaderLine('Content-Type'); # text/plain
+```
 
 #### ContentType::mimeType
 
@@ -782,48 +892,101 @@ ResponseCacheDirectives::maxAge(seconds: 90)->toString(); # max-age=90
 Creates `s-maxage`: the same as [ResponseCacheDirectives::maxAge](#responsecachedirectivesmaxage), only for shared
 caches, where it replaces `max-age`.
 
+```php
+ResponseCacheDirectives::sharedMaxAge(seconds: MaxAge::TEN_MINUTES)->toString(); # s-maxage=600
+```
+
 #### ResponseCacheDirectives::private
 
 Creates `private`: only the browser of the user may keep the response.
+
+```php
+Server\Response::ok(['name' => 'Ana'], ResponseCacheDirectives::private())->getHeaderLine('Cache-Control'); # private
+```
 
 #### ResponseCacheDirectives::public
 
 Creates `public`: any cache may keep the response.
 
+```php
+$week = ResponseCacheDirectives::maxAge(seconds: MaxAge::ONE_WEEK);
+$catalog = CacheControl::fromResponseDirectives(ResponseCacheDirectives::public(), $week);
+Headers::from($catalog)->get(name: 'Cache-Control'); # public, max-age=604800
+```
+
 #### ResponseCacheDirectives::noCache
 
 Creates `no-cache`: the response may be kept, but must be checked with the server before each use.
+
+```php
+ResponseCacheDirectives::noCache()->toString(); # no-cache
+```
 
 #### ResponseCacheDirectives::noStore
 
 Creates `no-store`: the response must not be kept at all. Use it for private data.
 
+```php
+Server\Response::ok(['balance' => 1200], ResponseCacheDirectives::noStore())->getHeaderLine('Cache-Control'); # no-store
+```
+
 #### ResponseCacheDirectives::noTransform
 
 Creates `no-transform`: proxies must not change the response.
+
+```php
+Headers::from(ResponseCacheDirectives::noTransform())->get(name: 'Cache-Control'); # no-transform
+```
 
 #### ResponseCacheDirectives::immutable
 
 Creates `immutable`: while fresh, the response does not change, so a reload does not ask for it again. It acts only
 together with `max-age`.
 
+```php
+$year = ResponseCacheDirectives::maxAge(seconds: MaxAge::ONE_YEAR);
+$asset = CacheControl::fromResponseDirectives($year, ResponseCacheDirectives::immutable());
+Headers::from($asset)->get(name: 'Cache-Control'); # max-age=31536000, immutable
+```
+
 #### ResponseCacheDirectives::mustRevalidate
 
 Creates `must-revalidate`: once stale, the response must not be used without a check.
+
+```php
+$minute = ResponseCacheDirectives::maxAge(seconds: MaxAge::ONE_MINUTE);
+$stock = CacheControl::fromResponseDirectives($minute, ResponseCacheDirectives::mustRevalidate());
+Headers::from($stock)->get(name: 'Cache-Control'); # max-age=60, must-revalidate
+```
 
 #### ResponseCacheDirectives::proxyRevalidate
 
 Creates `proxy-revalidate`: the same as
 [ResponseCacheDirectives::mustRevalidate](#responsecachedirectivesmustrevalidate), only for shared caches.
 
+```php
+ResponseCacheDirectives::proxyRevalidate()->toString(); # proxy-revalidate
+```
+
 #### ResponseCacheDirectives::staleIfErrorFor
 
 Creates `stale-if-error`: once stale, the response may still be used for this time when the server fails.
+
+```php
+$rates = Server\Response::ok(['EUR' => 1.08], ResponseCacheDirectives::staleIfErrorFor(seconds: MaxAge::ONE_HOUR));
+$rates->getHeaderLine('Cache-Control'); # stale-if-error=3600
+```
 
 #### ResponseCacheDirectives::staleWhileRevalidateFor
 
 Creates `stale-while-revalidate`: once stale, the response may still be used for this time while a new one is fetched.
 It acts only together with `max-age`.
+
+```php
+$fresh = ResponseCacheDirectives::maxAge(seconds: MaxAge::TEN_MINUTES);
+$feed = CacheControl::fromResponseDirectives($fresh, ResponseCacheDirectives::staleWhileRevalidateFor(seconds: 30));
+Headers::from($feed)->get(name: 'Cache-Control'); # max-age=600, stale-while-revalidate=30
+```
 
 #### ResponseCacheDirectives::toString
 
@@ -885,6 +1048,12 @@ when the value has one.
 Creates a cookie that tells the browser to delete the one with this name. Repeat the path, the domain, `partitioned()`,
 and `withSameSite(sameSite: SameSite::NONE)` that the cookie was created with, or the browser keeps it.
 
+```php
+$logout = Cookie::expire(name: 'session')->withPath(path: '/account');
+Headers::from($logout)->get(name: 'Set-Cookie');
+# session=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/account
+```
+
 Raises `CookieNameIsInvalid` as [Cookie::create](#cookiecreate) does.
 
 #### Cookie::expired
@@ -902,21 +1071,45 @@ Headers::from($session->expired())->get(name: 'Set-Cookie');
 
 Sends the cookie only over `https`.
 
+```php
+Headers::from(Cookie::create(name: 'cart', value: 'c-81')->secure())->get(name: 'Set-Cookie'); # cart=c-81; Secure
+```
+
 #### Cookie::httpOnly
 
 Makes the cookie not readable by JavaScript.
+
+```php
+$session = Cookie::create(name: 'session', value: 'abc123')->secure()->httpOnly();
+Headers::from($session)->get(name: 'Set-Cookie'); # session=abc123; Secure; HttpOnly
+```
 
 #### Cookie::partitioned
 
 Keeps the cookie apart for each site that embeds yours. It also turns `secure()` on.
 
+```php
+$chat = Cookie::create(name: 'chat', value: 'visitor-9')->partitioned()->withSameSite(sameSite: SameSite::NONE);
+Headers::from($chat)->get(name: 'Set-Cookie'); # chat=visitor-9; Secure; SameSite=None; Partitioned
+```
+
 #### Cookie::withSameSite
 
 Sets how the cookie is sent with requests from other sites, by a [SameSite](#samesite). `NONE` also turns `secure()` on.
 
+```php
+$campaign = Cookie::create(name: 'campaign', value: 'spring')->withSameSite(sameSite: SameSite::LAX);
+Headers::from($campaign)->get(name: 'Set-Cookie'); # campaign=spring; SameSite=Lax
+```
+
 #### Cookie::withPath
 
 Sends the cookie only below this path.
+
+```php
+$filter = Cookie::create(name: 'filter', value: 'open')->withPath(path: '/orders');
+Headers::from($filter)->get(name: 'Set-Cookie'); # filter=open; Path=/orders
+```
 
 Raises `CookiePathIsInvalid` when the path has a character that is not allowed.
 
@@ -924,12 +1117,22 @@ Raises `CookiePathIsInvalid` when the path has a character that is not allowed.
 
 Sends the cookie to this domain and its subdomains. The domain is a host name only, without scheme, port, or path.
 
+```php
+$locale = Cookie::create(name: 'locale', value: 'pt-BR')->withDomain(domain: 'example.com');
+Headers::from($locale)->get(name: 'Set-Cookie'); # locale=pt-BR; Domain=example.com
+```
+
 Raises `CookieDomainIsInvalid` when the domain has a character that is not allowed.
 
 #### Cookie::withMaxAge
 
 Makes the cookie last this time, in seconds or as a [MaxAge](#maxage). It replaces
 [Cookie::withExpires](#cookiewithexpires).
+
+```php
+$remembered = Cookie::create(name: 'device', value: 'd-17')->withMaxAge(seconds: MaxAge::THIRTY_DAYS);
+Headers::from($remembered)->get(name: 'Set-Cookie'); # device=d-17; Max-Age=2592000
+```
 
 #### Cookie::withExpires
 
@@ -945,6 +1148,11 @@ Raises `InvalidInstant` of `TinyBlocks\Time\Exceptions` for a date after the yea
 #### Cookie::withValue
 
 Replaces the value.
+
+```php
+$session = Cookie::create(name: 'session', value: 'abc123')->httpOnly();
+Headers::from($session->withValue(value: 'def456'))->get(name: 'Set-Cookie'); # session=def456; HttpOnly
+```
 
 Raises `CookieValueIsInvalid` as [Cookie::create](#cookiecreate) does.
 
@@ -1036,6 +1244,10 @@ character or a fragment. An empty one is accepted. Raises `BaseUrlIsNotHttps` wh
 
 Returns an [HttpBuilder](#httpbuilder), to set the same options step by step.
 
+```php
+$http = Http::create()->withTransport(transport: $transport)->withBaseUrl(url: 'https://api.example.com')->build();
+```
+
 #### Http::send
 
 Sends a request and returns the response, whatever its status. Call [Client\Response::orFail](#clientresponseorfail) to
@@ -1103,11 +1315,20 @@ $http = Http::create()->withBaseUrl(url: 'https://api.example.com/v1')->withTran
 
 Sets the base URL, which is required.
 
+```php
+$builder = Http::create()->withBaseUrl(url: 'https://api.example.com/v1');
+```
+
 Raises `BaseUrlIsInvalid` at once, as [Http::with](#httpwith) does.
 
 #### HttpBuilder::withTransport
 
 Sets the [Client\Transport](#clienttransport), which is required.
+
+```php
+$network = NetworkTransport::with(client: $guzzle, factory: $factory);
+$builder = Http::create()->withTransport(transport: $network);
+```
 
 #### HttpBuilder::withBaseUrlSchemes
 
@@ -1141,6 +1362,12 @@ For a value that changes, use [HeaderSettingClient](#headersettingclient).
 #### HttpBuilder::build
 
 Creates the [Http](#http-1).
+
+```php
+$transport = InMemoryTransport::with(responses: [Client\Response::with(code: Code::OK, body: ['id' => 'ch_1'])]);
+$http = Http::create()->withBaseUrl(url: 'https://api.example.com/v1')->withTransport(transport: $transport)->build();
+$http->send(request: Client\Request::get(url: '/charges/ch_1'))->statusCode(); # 200
+```
 
 Raises `HttpConfigurationInvalid` when the base URL or the transport is missing, and `BaseUrlIsNotHttps` when
 `HTTPS_ONLY` refuses the base URL. The message names the base URL without its user, password, query, and fragment. **The
@@ -1204,9 +1431,18 @@ A name that is also in the URL is sent twice. The values are written as the ones
 
 Creates a `HEAD` request, without a body.
 
+```php
+Client\Request::head(url: '/reports/2026.csv')->method(); # Method::HEAD
+```
+
 #### Client\Request::delete
 
 Creates a `DELETE` request, without a body. For one with a body, use [Client\Request::for](#clientrequestfor).
+
+```php
+Client\Request::delete(url: '/charges/ch_1', queryParameters: ['reason' => 'duplicate'])->queryParameters();
+# ['reason' => 'duplicate']
+```
 
 #### Client\Request::post
 
@@ -1220,9 +1456,19 @@ Client\Request::post(url: '/charges', body: ['amount' => 1000])->encodedBody(); 
 
 Creates a `PUT` request, with an optional body.
 
+```php
+$address = Client\Request::put(url: '/customers/7/address', body: ['city' => 'Lisbon', 'zip' => '1000-001']);
+$address->encodedBody(); # {"city":"Lisbon","zip":"1000-001"}
+```
+
 #### Client\Request::patch
 
 Creates a `PATCH` request, with an optional body.
+
+```php
+Client\Request::patch(url: '/customers/7', body: ['email' => 'ana@example.com'])->body();
+# ['email' => 'ana@example.com']
+```
 
 #### Client\Request::for
 
@@ -1235,6 +1481,11 @@ Client\Request::for(method: Method::DELETE, url: '/charges', body: ['ids' => [1,
 #### Client\Request::withUrl
 
 Replaces the URL.
+
+```php
+$first = Client\Request::get(url: '/charges?page=1');
+$first->withUrl(url: '/charges?page=2')->url(); # /charges?page=2
+```
 
 #### Client\Request::withPathParameters
 
@@ -1254,6 +1505,11 @@ Some servers refuse the `%2F` of a slash. [Http::send](#httpsend) raises `Malfor
 Replaces the parameters that are added to the query of the URL, by the rules of
 [Client\Request::get](#clientrequestget).
 
+```php
+$paid = Client\Request::get(url: '/charges')->withQueryParameters(queryParameters: ['status' => 'paid', 'page' => 3]);
+$paid->queryParameters(); # ['status' => 'paid', 'page' => 3]
+```
+
 #### Client\Request::withHeader
 
 Sets one header, in place of an existing one with the same name.
@@ -1269,12 +1525,23 @@ Raises `HeaderNameIsInvalid` or `HeaderValueIsInvalid`, by the rules of [Server\
 
 Leaves one header out, also a default one.
 
+```php
+$download = Client\Request::get(url: '/reports/2026.csv')->withHeader(name: 'Accept', value: 'text/csv');
+$download->withoutHeader(name: 'accept')->headers()->toArray(); # []
+```
+
 Raises `HeaderNameIsInvalid` when the name is not a valid header name.
 
 #### Client\Request::withMergedHeaders
 
 Adds the headers that are missing, and keeps the existing ones. It does not add one that
 [Client\Request::withoutHeader](#clientrequestwithoutheader) left out.
+
+```php
+$defaults = Headers::fromArray(entries: ['Accept' => 'application/json', 'X-Tenant' => 'acme']);
+$export = Client\Request::get(url: '/charges')->withHeader(name: 'Accept', value: 'text/csv');
+$export->withMergedHeaders(defaults: $defaults)->headers()->toArray(); # ['Accept' => 'text/csv', 'X-Tenant' => 'acme']
+```
 
 #### Client\Request::withFormBody
 
@@ -1310,29 +1577,61 @@ Client\Request::patch(url: '/charges/1')->withObjectBody(fields: [])->encodedBod
 
 Returns the URL.
 
+```php
+Client\Request::get(url: '/charges', queryParameters: ['page' => 2])->url(); # /charges
+```
+
 #### Client\Request::method
 
 Returns the [Method](#method).
+
+```php
+Client\Request::for(method: Method::OPTIONS, url: '/charges')->method()->isSafe(); # true
+```
 
 #### Client\Request::headers
 
 Returns the [Headers](#headers).
 
+```php
+$signed = Client\Request::post(url: '/charges')->withHeader(name: 'Idempotency-Key', value: 'order-42');
+$signed->headers()->get(name: 'idempotency-key'); # order-42
+```
+
 #### Client\Request::queryParameters
 
 Returns the parameters given apart from the URL, or `null`.
+
+```php
+Client\Request::get(url: '/charges?page=2')->queryParameters(); # null
+```
 
 #### Client\Request::pathParameters
 
 Returns the values given for the path, or `null`.
 
+```php
+$card = Client\Request::get(url: '/users/{userId}/cards')->withPathParameters(pathParameters: ['userId' => 7]);
+$card->pathParameters(); # ['userId' => 7]
+```
+
 #### Client\Request::body
 
 Returns the body as it was given, or `null`.
 
+```php
+Client\Request::post(url: '/charges', body: ['order' => 42, 'amount' => 12.5])->body();
+# ['order' => 42, 'amount' => 12.5]
+```
+
 #### Client\Request::encodedBody
 
 Returns the body as it is sent, JSON or form, or `null`.
+
+```php
+Client\Request::post(url: '/orders', body: ['tags' => ['gift', 'fast']])->encodedBody(); # {"tags":["gift","fast"]}
+Client\Request::get(url: '/charges')->encodedBody();                                     # null
+```
 
 Raises `RequestBodyIsNotEncodable` when JSON cannot represent a value.
 
@@ -1352,12 +1651,26 @@ raises `ResponseBodyTooLarge`, and `maxBytes()` of the exception has the limit.
 
 Creates a response from a PSR-7 one, and reads its body at once.
 
+```php
+$psrResponse = new GuzzleHttp\Psr7\Response(200, ['X-Request-Id' => 'r-9'], '{"status":"paid"}');
+$paid = Client\Response::from(response: $psrResponse, maxBytes: 1024);
+$paid->body()->get(key: 'status')->toString(); # paid
+```
+
 Raises `ResponseBodyTooLarge`, `ResponseStreamIsClosed` when the stream was closed, and `ResponseBodyIsIncomplete` when
-the connection fails while the body is read.
+the connection fails while the body is read. Raises `HeaderNameIsInvalid` or `HeaderValueIsInvalid` when a header of the
+PSR-7 response is not valid.
 
 #### Client\Response::streamed
 
 Creates a response from a PSR-7 one, and leaves its body unread until it is asked for.
+
+```php
+$psrResponse = new GuzzleHttp\Psr7\Response(200, [], "id,amount\n1,12.5\n");
+Client\Response::streamed(response: $psrResponse)->stream()->read(9); # id,amount
+```
+
+Raises `HeaderNameIsInvalid` or `HeaderValueIsInvalid` as [Client\Response::from](#clientresponsefrom) does.
 
 #### Client\Response::with
 
@@ -1418,9 +1731,19 @@ $charge->isSuccess(); # true
 
 Tells whether the status is 400 to 599.
 
+```php
+Client\Response::with(code: Code::NOT_FOUND)->isError(); # true
+```
+
 #### Client\Response::headers
 
 Returns the [Headers](#headers).
+
+```php
+$limits = Headers::fromArray(entries: ['X-RateLimit-Remaining' => '17']);
+$listed = Client\Response::with(code: Code::OK, body: [], headers: $limits);
+$listed->headers()->attribute(name: 'X-RateLimit-Remaining')?->toInteger(); # 17
+```
 
 #### Client\Response::body
 
@@ -1438,6 +1761,10 @@ In a response that streams, it raises what [Client\Response::content](#clientres
 
 Returns the same as [Client\Response::body](#clientresponsebody), but refuses content that is not JSON. A response
 without content still gives an empty [Body](#body).
+
+```php
+$charge->bodyOrFail()->get(key: 'id')->toString(); # ch_1
+```
 
 Raises `ResponseBodyIsNotJson` when the content is neither empty nor a JSON object or list.
 
@@ -1480,9 +1807,20 @@ the PSR-7 implementation, and not an `HttpFailure`.
 Closes the stream of the body, which ends the connection. It can be called more than once. A streamed body that was not
 read whole can no longer be read.
 
+```php
+$psrResponse = new GuzzleHttp\Psr7\Response(200, [], 'id,amount');
+Client\Response::streamed(response: $psrResponse)->close();
+$psrResponse->getBody()->isReadable(); # false
+```
+
 #### Client\Response::raw
 
 Returns the PSR-7 response that the PSR-18 client gave.
+
+```php
+$psrResponse = new GuzzleHttp\Psr7\Response(200, [], '{}', '2');
+Client\Response::from(response: $psrResponse)->raw()->getProtocolVersion(); # 2
+```
 
 Raises `SynthesizedResponseHasNoRaw` for a response made by [Client\Response::with](#clientresponsewith) or
 [Client\Response::withContent](#clientresponsewithcontent), since there is no PSR-7 response behind it.
@@ -1645,6 +1983,11 @@ final readonly class TracingTransport implements Transport
 Receives the [Client\Request](#clientrequest), with its complete URL and headers, and returns the
 [Client\Response](#clientresponse).
 
+```php
+$transport = InMemoryTransport::with(responses: [Client\Response::with(code: Code::ACCEPTED)]);
+$transport->send(request: Client\Request::post(url: 'https://api.example.com/exports'))->statusCode(); # 202
+```
+
 To send the request yourself, `encodedBody()` gives the body and `headers()->applyTo(message: $psrRequest)` copies the
 headers. Create the result from the PSR-7 response with [Client\Response::from](#clientresponsefrom), or with
 [Client\Response::streamed](#clientresponsestreamed) to leave its body unread.
@@ -1695,12 +2038,20 @@ A relative `Location` is resolved against the URL that was redirected.
 Creates a policy that follows this number of redirects for each request. Without another option, a redirect from `https`
 to `http` is followed.
 
+```php
+$redirecting = RedirectPolicy::upTo(maxHops: 3)->applyTo(client: $guzzle, factory: $factory);
+```
+
 [Http::send](#httpsend) raises `RedirectLimitExceeded` for one redirect more than the limit, so with `0` every redirect
 raises it. `getRequest()` of the exception has the request that was redirected.
 
 #### RedirectPolicy::httpsOnly
 
 Refuses every `http` target.
+
+```php
+$policy = RedirectPolicy::upTo(maxHops: 3)->httpsOnly();
+```
 
 #### RedirectPolicy::withoutDowngrade
 
@@ -1727,6 +2078,12 @@ Raises `HeaderNameIsInvalid` when a name is not a valid header name.
 Returns a PSR-18 client that sends through the given one and follows the redirects. Apply the policy to the client
 closest to the network, beneath the [other decorators](#01-in-which-order-do-the-client-decorators-go), and turn off the
 redirects of that client. Guzzle already has them off when it is used through PSR-18.
+
+```php
+$policy = RedirectPolicy::upTo(maxHops: 5)->withoutDowngrade();
+$redirecting = $policy->applyTo(client: $guzzle, factory: $factory);
+$retrying = RetryingClient::create()->withClient(client: $redirecting)->build();
+```
 
 [Http::send](#httpsend) raises `RedirectTargetRefused` for a target that is not a valid `http` or `https` URL, that the
 policy refuses, or that differs between two `Location` lines. Its `getRequest()` has the request that was redirected.
@@ -1774,10 +2131,19 @@ waits. A request whose body cannot be rewound is sent once.
 
 Returns a [RetryingClientBuilder](#retryingclientbuilder). Prefer it to the constructor, which has no defaults.
 
+```php
+$retrying = RetryingClient::create()->withClient(client: $guzzle)->build();
+```
+
 #### RetryingClient::withNonIdempotentRequests
 
 Returns a copy that retries every request, as
 [RetryingClientBuilder::withNonIdempotentRequests](#retryingclientbuilderwithnonidempotentrequests) does.
+
+```php
+$reads = RetryingClient::create()->withClient(client: $guzzle)->build();
+$everything = $reads->withNonIdempotentRequests();
+```
 
 ### RetryingClientBuilder
 
@@ -1789,6 +2155,11 @@ In the short examples below, `$builder` is `RetryingClient::create()->withClient
 #### RetryingClientBuilder::withClient
 
 Sets the PSR-18 client that sends each attempt, which is required.
+
+```php
+$detecting = InterruptionDetectingClient::from(client: $guzzle);
+$retrying = RetryingClient::create()->withClient(client: $detecting)->build();
+```
 
 #### RetryingClientBuilder::withMaxAttempts
 
@@ -1829,6 +2200,10 @@ $builder->withRetryAfter(retryAfter: RetryAfter::upTo(seconds: 30))->build();
 
 Sets the [RetryListener](#retrylistener) that receives every failed attempt.
 
+```php
+$builder->withListener(listener: new PrintingRetryListener())->build();
+```
+
 #### RetryingClientBuilder::withSleeper
 
 Replaces the `Sleeper` of [tiny-blocks/time](https://github.com/tiny-blocks/time) that waits between the attempts. The
@@ -1856,6 +2231,11 @@ $builder->withClock(clock: new SystemMonotonicClock())->build();
 #### RetryingClientBuilder::build
 
 Creates the [RetryingClient](#retryingclient).
+
+```php
+$retrying = $builder->withMaxAttempts(maxAttempts: 5)->build();
+$network = NetworkTransport::with(client: $retrying, factory: $factory);
+```
 
 Raises `ClientNotConfigured` without [RetryingClientBuilder::withClient](#retryingclientbuilderwithclient).
 
@@ -1885,6 +2265,10 @@ new LinearBackoff()->delayFor(attempt: 3); # 600000
 #### Backoff::delayFor
 
 Receives the number of the attempt that failed, from 1, and returns the wait in microseconds.
+
+```php
+FixedDelay::ofMicroseconds(microseconds: 250_000)->delayFor(attempt: 1); # 250000
+```
 
 ### ExponentialBackoff
 
@@ -1930,12 +2314,23 @@ Waits what the server asks in the `Retry-After` header of a 429 or a 503, up to 
 
 Creates the policy from the maximum wait, in seconds. With `0`, a response that asks for a wait is retried at once.
 
+```php
+$tooMany = new GuzzleHttp\Psr7\Response(429, ['Retry-After' => '5']);
+RetryAfter::upTo(seconds: 30)->delayFor(response: $tooMany); # 5000000
+```
+
 Raises `RetryAfterMaximumIsNegative` when the maximum is negative.
 
 #### RetryAfter::withClock
 
 Returns a copy that reads the current time from another clock, to test a date. It takes a `WallClock` of
 [tiny-blocks/time](https://github.com/tiny-blocks/time), such as its `FixedWallClock`.
+
+```php
+$clock = FixedWallClock::at(moment: Instant::fromString(value: '2026-01-01T12:00:00+00:00'));
+$busy = new GuzzleHttp\Psr7\Response(503, ['Retry-After' => 'Thu, 01 Jan 2026 12:00:10 GMT']);
+RetryAfter::upTo(seconds: 30)->withClock(clock: $clock)->delayFor(response: $busy); # 10000000
+```
 
 #### RetryAfter::covers
 
@@ -2001,6 +2396,50 @@ $retrying = RetryingClient::create()
 Receives the time of the attempt, its [AttemptOutcome](#attemptoutcome), the PSR-7 request, and the number of the
 attempt, from 1. It returns nothing.
 
+```php
+<?php
+
+declare(strict_types=1);
+
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\Psr7\Request;
+use GuzzleHttp\Psr7\Response;
+use Psr\Http\Message\RequestInterface;
+use TinyBlocks\Http\Client\Resilience\AttemptOutcome;
+use TinyBlocks\Http\Client\Resilience\FixedDelay;
+use TinyBlocks\Http\Client\Resilience\RetryingClient;
+use TinyBlocks\Http\Client\Resilience\RetryListener;
+use TinyBlocks\Time\Elapsed;
+
+final class FailedAttempts implements RetryListener
+{
+    public array $outcomes = [];
+
+    public function attemptFailed(
+        Elapsed $elapsed,
+        AttemptOutcome $outcome,
+        RequestInterface $request,
+        int $attemptNumber
+    ): void {
+        $this->outcomes[$attemptNumber] = $outcome->value;
+    }
+}
+
+$failed = new FailedAttempts();
+$answers = new MockHandler([new Response(503), new Response(504), new Response(200)]);
+
+$retrying = RetryingClient::create()
+    ->withClient(client: new Client(config: ['handler' => $answers]))
+    ->withBackoff(backoff: FixedDelay::ofMicroseconds(microseconds: 1_000))
+    ->withListener(listener: $failed)
+    ->build();
+
+$retrying->sendRequest(new Request('GET', 'https://api.example.com/charges'))->getStatusCode(); # 200
+
+$failed->outcomes; # [1 => '5xx', 2 => 'timeout']
+```
+
 ### AttemptOutcome
 
 An enum with the kinds of failure of an attempt, in `TinyBlocks\Http\Client\Resilience`.
@@ -2063,7 +2502,7 @@ The client raises `ResponseInterrupted`, a PSR-18 network failure. When it remai
 The headers of a request or of a response. Names are not case-sensitive, and a header with several values has them
 joined by a comma. It is immutable, so each change returns a copy.
 
-The methods that take a name and a value raise `HeaderNameIsInvalid` or `HeaderValueIsInvalid`, by the rules of
+The methods that create or set a header raise `HeaderNameIsInvalid` or `HeaderValueIsInvalid`, by the rules of
 [Server\Response](#serverresponse).
 
 #### Headers::from
@@ -2095,6 +2534,10 @@ Headers::fromMessage(message: $psrRequest)->get(name: 'x-trace-id'); # abc-123
 
 Creates an object without headers.
 
+```php
+Headers::empty()->has(name: 'Accept'); # false
+```
+
 #### Headers::with
 
 Sets one header, in place of an existing one.
@@ -2106,6 +2549,11 @@ Headers::empty()->with(name: 'Accept', value: 'text/csv')->toArray(); # ['Accept
 #### Headers::without
 
 Removes one header.
+
+```php
+$sent = Headers::fromArray(entries: ['Accept' => 'text/csv', 'Authorization' => 'Bearer token']);
+$sent->without(name: 'authorization')->toArray(); # ['Accept' => 'text/csv']
+```
 
 #### Headers::mergedWith
 
@@ -2120,6 +2568,12 @@ $own->mergedWith(other: $other)->toArray(); # ['Accept' => 'text/csv', 'X-Trace-
 #### Headers::get
 
 Returns a value as text, or `null` when the header is absent.
+
+```php
+$languages = Headers::fromArray(entries: ['Accept-Language' => 'pt-BR']);
+$languages->get(name: 'accept-language'); # pt-BR
+$languages->get(name: 'Accept');          # null
+```
 
 #### Headers::attribute
 
@@ -2143,6 +2597,10 @@ $cookies->lines(name: 'Set-Cookie'); # ['a=1', 'b=2']
 
 Tells whether a header is there.
 
+```php
+$request->headers()->has(name: 'authorization'); # false
+```
+
 #### Headers::applyTo
 
 Copies the headers to a PSR-7 message, in place of the ones with the same name, and returns the new message.
@@ -2155,6 +2613,11 @@ $headers->applyTo(message: $psrRequest)->getHeaderLine('X-Trace-Id'); # xyz-789
 #### Headers::toArray
 
 Returns all the headers as an array of names and values.
+
+```php
+Headers::from(ContentType::textPlain(), UserAgent::from(product: 'MyApp'))->toArray();
+# ['Content-Type' => 'text/plain', 'User-Agent' => 'MyApp']
+```
 
 ### Headerable
 
@@ -2192,6 +2655,11 @@ $request->headers()->toArray(); # ['Idempotency-Key' => 'order-42']
 #### Headerable::toArray
 
 Returns the header as an array, with its name as the key. The value is a text, or a list of them.
+
+```php
+ContentType::applicationPdf()->toArray();     # ['Content-Type' => ['application/pdf']]
+UserAgent::from(product: 'MyApp')->toArray(); # ['User-Agent' => 'MyApp']
+```
 
 ### UserAgent
 
@@ -2247,17 +2715,37 @@ or 64 elements. The message never shows the value.
 
 Reads the header of a PSR-7 message. A message without it gives no elements.
 
+```php
+$proxied = $psrRequest->withHeader('Forwarded', 'for=203.0.113.9;proto=https, for=192.0.2.43');
+Forwarded::fromMessage(message: $proxied)->elements()->count(); # 2
+```
+
 #### Forwarded::from
 
 Reads the text of the header.
+
+```php
+Forwarded::from(value: 'for=192.0.2.43;proto=https')->hopFromEnd(position: 1)?->proto(); # https
+```
 
 #### Forwarded::of
 
 Creates the header with one element. Start from it to drop what the client sent.
 
+```php
+$forwarded = Forwarded::of(element: ForwardedElement::of(for: ForwardedNode::of(address: '192.0.2.43')));
+Headers::from($forwarded)->get(name: 'Forwarded'); # for="192.0.2.43"
+```
+
 #### Forwarded::and
 
 Returns a copy with one more element at the end.
+
+```php
+$gateway = ForwardedElement::of(for: ForwardedNode::of(address: '10.0.0.4'));
+$forwarded = Forwarded::from(value: 'for=203.0.113.9')->and(element: $gateway);
+Headers::from($forwarded)->get(name: 'Forwarded'); # for="203.0.113.9", for="10.0.0.4"
+```
 
 #### Forwarded::hopFromEnd
 
@@ -2278,6 +2766,11 @@ always add its element. The first element above is what the client sent, and can
 
 Returns all the elements, as [ForwardedElements](#forwardedelements-1). Use it only for logs.
 
+```php
+$elements = Forwarded::from(value: 'for=203.0.113.9, for=192.0.2.43')->elements();
+$elements->first()?->for()?->address(); # 203.0.113.9
+```
+
 ### ForwardedElement
 
 What one proxy says about the request it received. It is immutable, so each change returns a copy.
@@ -2285,6 +2778,10 @@ What one proxy says about the request it received. It is immutable, so each chan
 #### ForwardedElement::of
 
 Creates an element from the [ForwardedNode](#forwardednode) that made the request.
+
+```php
+ForwardedElement::of(for: ForwardedNode::from(value: 'unknown'))->toString(); # for="unknown"
+```
 
 #### ForwardedElement::from
 
@@ -2302,9 +2799,19 @@ Raises `ForwardedIsInvalid` when the text does not follow the RFC, is empty, or 
 
 Sets the [ForwardedNode](#forwardednode) of the proxy that received the request.
 
+```php
+$element = ForwardedElement::of(for: ForwardedNode::of(address: '192.0.2.43'));
+$element->withBy(node: ForwardedNode::from(value: '_edge'))->toString(); # for="192.0.2.43";by="_edge"
+```
+
 #### ForwardedElement::withHost
 
 Sets the host that the request asked for, with an optional port.
+
+```php
+$element = ForwardedElement::from(value: 'for=192.0.2.43;host=old.example.com');
+$element->withHost(host: 'api.example.com:8443')->host(); # api.example.com:8443
+```
 
 Raises `ForwardedIsInvalid` when it is not a valid host.
 
@@ -2312,23 +2819,44 @@ Raises `ForwardedIsInvalid` when it is not a valid host.
 
 Sets the protocol of the request, such as `https`.
 
+```php
+ForwardedElement::from(value: 'for=192.0.2.43')->withProto(proto: 'HTTPS')->proto(); # https
+```
+
 Raises `ForwardedIsInvalid` when it is not a valid name of a protocol.
 
 #### ForwardedElement::for
 
 Returns the [ForwardedNode](#forwardednode) that made the request, or `null` when absent.
 
+```php
+ForwardedElement::from(value: 'for="192.0.2.43:47011"')->for()?->toString(); # 192.0.2.43:47011
+```
+
 #### ForwardedElement::by
 
 Returns the [ForwardedNode](#forwardednode) of the proxy that received the request, or `null` when absent.
+
+```php
+$element = ForwardedElement::from(value: 'for=192.0.2.43;by=_edge');
+$element->by()?->isObfuscated(); # true
+```
 
 #### ForwardedElement::host
 
 Returns the host that the request asked for, or `null` when absent.
 
+```php
+ForwardedElement::from(value: 'for=192.0.2.43;host=api.example.com')->host(); # api.example.com
+```
+
 #### ForwardedElement::proto
 
 Returns the protocol of the request, or `null` when absent.
+
+```php
+ForwardedElement::from(value: 'for=192.0.2.43')->proto(); # null
+```
 
 #### ForwardedElement::toString
 
@@ -2385,28 +2913,52 @@ Raises `ForwardedIsInvalid` when the text is not a node, or its port is not vali
 
 Returns a copy with another port, from 1 to 65535.
 
+```php
+ForwardedNode::of(address: '2001:db8::17')->withPort(port: 443)->toString(); # [2001:db8::17]:443
+```
+
 Raises `ForwardedIsInvalid` for a port outside this range.
 
 #### ForwardedNode::address
 
 Returns the IP address, or `null` when the node has none.
 
+```php
+ForwardedNode::from(value: '[2001:db8::17]:80')->address(); # 2001:db8::17
+```
+
 #### ForwardedNode::port
 
 Returns the port, or `null` when it is absent or hidden.
 
+```php
+ForwardedNode::from(value: '192.0.2.43:_https')->port(); # null
+```
+
 #### ForwardedNode::isUnknown
 
 Tells whether the proxy did not say which node it is.
+
+```php
+ForwardedNode::from(value: 'unknown')->isUnknown(); # true
+```
 
 #### ForwardedNode::isObfuscated
 
 Tells whether the node is a hidden name, which starts with an underscore and only means something to the proxy that
 wrote it.
 
+```php
+ForwardedNode::from(value: '_edge')->isObfuscated(); # true
+```
+
 #### ForwardedNode::toString
 
 Returns the node as it was written.
+
+```php
+ForwardedNode::from(value: '192.0.2.43:8080')->toString(); # 192.0.2.43:8080
+```
 
 ### Code
 
@@ -2467,25 +3019,51 @@ It is the phrase of the IANA registry, which can differ from the name of the cas
 
 Tells whether the status is 1xx.
 
+```php
+Code::EARLY_HINTS->isInformational(); # true
+```
+
 #### Code::isSuccess
 
 Tells whether the status is 2xx.
+
+```php
+Code::CREATED->isSuccess(); # true
+Code::FOUND->isSuccess();   # false
+```
 
 #### Code::isRedirection
 
 Tells whether the status is 3xx.
 
+```php
+Code::PERMANENT_REDIRECT->isRedirection(); # true
+```
+
 #### Code::isClientError
 
 Tells whether the status is 4xx.
+
+```php
+Code::TOO_MANY_REQUESTS->isClientError(); # true
+```
 
 #### Code::isServerError
 
 Tells whether the status is 5xx.
 
+```php
+Code::BAD_REQUEST->isServerError(); # false
+```
+
 #### Code::isError
 
 Tells whether the status is 4xx or 5xx.
+
+```php
+Code::CONFLICT->isError();    # true
+Code::BAD_GATEWAY->isError(); # true
+```
 
 #### Code::isTimeout
 

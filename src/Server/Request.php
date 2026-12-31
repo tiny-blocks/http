@@ -7,6 +7,7 @@ namespace TinyBlocks\Http\Server;
 use Psr\Http\Message\ServerRequestInterface;
 use TinyBlocks\Http\Attribute;
 use TinyBlocks\Http\Body;
+use TinyBlocks\Http\Exceptions\HeaderNameIsInvalid;
 use TinyBlocks\Http\Exceptions\HeaderValueIsInvalid;
 use TinyBlocks\Http\Exceptions\MethodIsUnknown;
 use TinyBlocks\Http\Exceptions\RequestBodyIsIncomplete;
@@ -151,6 +152,8 @@ final readonly class Request
      * Returns the headers carried by the request.
      *
      * @return Headers The headers folded into a case-insensitive collection.
+     * @throws HeaderNameIsInvalid If the name of a header violates RFC 9110 token rules.
+     * @throws HeaderValueIsInvalid If the value of a header contains a forbidden control character.
      */
     public function headers(): Headers
     {

@@ -42,4 +42,9 @@ final readonly class Resolution
             return $json;
         }
     }
+
+    public function resolveFields(array $fields): array
+    {
+        return $this->arrays->resolve(elements: $fields, resolution: $this);
+    }
 }

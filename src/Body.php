@@ -29,9 +29,9 @@ final readonly class Body
     }
 
     /**
-     * Creates a Body from an associative array of decoded data.
+     * Creates a Body from an array of decoded data.
      *
-     * @param array<string, mixed> $data The decoded body data.
+     * @param array<int|string, mixed> $data The decoded body data, by field name or, in a JSON list, by position.
      * @return Body A Body wrapping the supplied data.
      */
     public static function fromArray(array $data): Body
